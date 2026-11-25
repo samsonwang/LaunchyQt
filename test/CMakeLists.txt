@@ -131,6 +131,7 @@ launchy_add_test (TestOptionItem)
 # binary does not import Qt5Network.dll (same reasoning as LaunchyCore).
 target_link_libraries (TestOptionItem PRIVATE Qt${QT_MAJOR_VERSION}::Network)
 launchy_add_test (TestVersionTag)
+launchy_add_test (TestCatalogSchedule)
 launchy_add_test (TestInputData)
 launchy_add_test (TestPluginInfo)
 launchy_add_test (TestRuntime)
@@ -145,6 +146,20 @@ launchy_add_test (TestCatalogBuilder)
 # module like every other test instead of compiling a copy.
 launchy_add_test (TestFileSearch ${SRC_DIR}/Launchy/FileSearch.cpp)
 launchy_add_test (TestMemProfiler ${SRC_DIR}/Launchy/MemProfiler.cpp)
+# The plugin's Windows half (SDK DLL, IPC) is not testable headless; the mapping
+# it feeds is, so the test compiles EverythingQuery.cpp into itself.
+launchy_add_test (TestEverything ${SRC_DIR}/Plugins/Everything/EverythingQuery.cpp)
+# The live half: loads the SDK DLL and asks a running Everything client. Both are
+# optional on a machine, so the test skips (not fails) when either is missing.
+launchy_add_test (TestEverythingLive
+    ${SRC_DIR}/Plugins/Everything/EverythingApi.cpp
+    ${SRC_DIR}/Plugins/Everything/EverythingQuery.cpp)
+# The lock and the request channel are the only pieces of the maintenance
+# command that can be exercised headless: neither touches QApplication, so both
+# compile into the test as plain Qt Core units.
+launchy_add_test (TestCatalogUpdateChannel
+    ${SRC_DIR}/Launchy/CatalogLock.cpp
+    ${SRC_DIR}/Launchy/CatalogUpdateChannel.cpp)
 
 ##################################################
 # PluginPy: tested from python, not from C++

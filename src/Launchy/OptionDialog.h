@@ -121,6 +121,7 @@ private slots:
     void onProxyRequiresPasswordToggled(bool checked);
     // system
     void autoRebuildCheckChanged(bool checked);
+    void scheduledRebuildCheckChanged(bool checked);
     void onOpenConfigDirClicked();
     void onDebugLogToggled(bool checked);
     void onOpenLogDirClicked();

@@ -39,6 +39,7 @@
 #include <QMouseEvent>
 #include <QScreen>
 #include <QUrl>
+#include <QDateTime>
 #include <QDesktopServices>
 
 #include <QHotkey/QHotkey>
@@ -55,6 +56,7 @@
 #include "Core/CatalogBuilder.h"
 #include "Core/CatalogFast.h"
 #include "Core/CatalogRanking.h"
+#include "Core/CatalogSchedule.h"
 #include "Core/CatalogSlow.h"
 #include "Core/PluginRegistry.h"
 
@@ -74,6 +76,7 @@
 #include "UpdateChecker.h"
 #include "LaunchyVersion.h"
 #include "MemProfiler.h"
+#include "CatalogUpdateChannel.h"
 
 namespace launchy {
 
@@ -84,6 +87,14 @@ using ::operator|;
 // minimum system idle time (in seconds) required before a scheduled
 // catalog rebuild is allowed to start
 static const int CATALOG_REBUILD_SYSTEM_IDLE_SECONDS = 10 * 60;
+
+// How often the daily schedule re-reads the clock. A poll rather than one long
+// timer armed to the next target: the target is a wall-clock time, and a
+// remaining-milliseconds computation drifts across suspend/resume and clock
+// corrections, and cannot express a day whose target hour does not exist (the
+// spring-forward day). Re-reading the clock is always right and costs an
+// integer comparison a minute.
+static const int CATALOG_REBUILD_SCHEDULE_POLL_MS = 60 * 1000;
 
 // The single widget of this executable. It lives at file scope on purpose: the
 // constructor has to publish the object before it is fully built (see below),
@@ -109,8 +120,11 @@ LaunchyWidget::LaunchyWidget(const StartupOption& option)
       m_fader(new Fader(this)),
       m_pHotKey(new QHotkey(this)),
       m_rebuildTimer(new QTimer(this)),
+      m_dailyRebuildTimer(new QTimer(this)),
       m_dropTimer(new QTimer(this)),
       m_searchTimer(new QTimer(this)),
+      m_catalogLock(),
+      m_updateChannel(nullptr),
       m_catalog(nullptr),
       m_dragging(false),
       m_menuOpen(false),
@@ -341,6 +355,30 @@ LaunchyWidget::LaunchyWidget(const StartupOption& option)
         startup.options = true;
     }
 
+    // Publish where this process lives before anything can look for it: the
+    // lock is what `launchy --update-catalog` probes to decide whether anybody is
+    // here to serve a catalog rebuild, and the channel is what such a request
+    // arrives through. Both belong to this configuration directory only, so
+    // profiles never see each other's requests.
+    //
+    // Order matters twice. The lock is taken first, so a scheduled run that
+    // fires while this constructor is still running sees "someone is here" and
+    // delivers instead of skipping. The channel is created after that and adopts
+    // whatever request is already on disk as handled -- a note from an earlier
+    // session is covered by this startup, replaying it would only rebuild twice.
+    //
+    // Neither failure is fatal: SingleApplication already guarantees one
+    // launcher per executable, so a lock we cannot take means a second copy
+    // started from another path, and the launcher itself works regardless.
+    const QString configDirectory = settings.configDirectory();
+    if (!m_catalogLock.tryTake(configDirectory)) {
+        qWarning() << "LaunchyWidget: cannot take" << CatalogLock::lockFilePath(configDirectory)
+                   << "- catalog updates requested by the command line will not be served";
+    }
+    m_updateChannel = new CatalogUpdateChannel(configDirectory, this);
+    connect(m_updateChannel, &CatalogUpdateChannel::requested,
+            this, &LaunchyWidget::buildCatalog);
+
     // Load the catalog
     connect(&m_catalogBuilder, &CatalogBuilder::catalogIncrement,
             this, &LaunchyWidget::catalogProgressUpdated);
@@ -389,6 +427,12 @@ LaunchyWidget::LaunchyWidget(const StartupOption& option)
     connect(m_rebuildTimer, &QTimer::timeout,
             this, &LaunchyWidget::scheduledBuildCatalog);
     startRebuildTimer();
+
+    // The daily schedule is absolute rather than relative, so it polls; the
+    // tick decides whether the target has been reached.
+    connect(m_dailyRebuildTimer, &QTimer::timeout,
+            this, &LaunchyWidget::dailyRebuildTick);
+    startDailyRebuildTimer();
 
     // debounce the catalog search while typing. A short single-shot
     // window means only the final query after the user pauses triggers the
@@ -1395,6 +1439,12 @@ void LaunchyWidget::catalogProgressUpdated(int progress) {
 void LaunchyWidget::catalogBuilt() {
     qDebug() << "LaunchyWidget::catalogBuilt, catalog built, updating search results";
 
+    // Any completed rebuild satisfies the daily target, whichever trigger ran
+    // it. Recorded on completion, not on request: a build that never finishes
+    // stays "due" and is retried on the next tick instead of counting.
+    g_settings->setValue(OPTION_LASTREBUILD,
+                         QDateTime::currentDateTime().toString(Qt::ISODate));
+
     m_workingAnimation->Stop();
 
     // Now do a search using the updated catalog. searchOnInput() drops any
@@ -1543,6 +1593,25 @@ void LaunchyWidget::startRebuildTimer() {
     }
     else {
         m_rebuildTimer->stop();
+    }
+}
+
+void LaunchyWidget::startDailyRebuildTimer() {
+    // A schedule that is off must not wake the process once a minute. The
+    // options dialog calls this again when it is accepted, so switching the
+    // schedule on there starts polling immediately instead of on next start.
+    if (g_settings->value(OPTION_REBUILDSCHEDULE, OPTION_REBUILDSCHEDULE_DEFAULT).toBool()) {
+        qDebug() << "LaunchyWidget::startDailyRebuildTimer, polling, target"
+                 << g_settings->value(OPTION_REBUILDSCHEDULE_TIME,
+                                      OPTION_REBUILDSCHEDULE_TIME_DEFAULT).toString();
+        m_dailyRebuildTimer->start(CATALOG_REBUILD_SCHEDULE_POLL_MS);
+    }
+    else {
+        qDebug() << "LaunchyWidget::startDailyRebuildTimer, schedule disabled";
+        m_dailyRebuildTimer->stop();
+        // Switching the schedule off cancels whatever it owes; leaving the debt
+        // behind would rebuild the catalog after the feature was turned off.
+        m_dailyRebuildOwed = QDateTime();
     }
 }
 
@@ -1917,6 +1986,74 @@ void LaunchyWidget::scheduledBuildCatalog() {
     m_rebuildTimer->start(CATALOG_REBUILD_SYSTEM_IDLE_SECONDS * 1000);
 }
 
+void LaunchyWidget::dailyRebuildTick() {
+    // Both keys are read on every tick: the options dialog can change them
+    // while this timer runs, and 2 QSettings reads a minute is nothing. The
+    // last-build time is read from the settings too -- g_settings keeps it in
+    // memory, so a rebuild recorded two seconds ago is already visible here.
+    const QDateTime now = QDateTime::currentDateTime();
+    const QTime target = launchy::parseRebuildTime(
+        g_settings->value(OPTION_REBUILDSCHEDULE_TIME,
+                          OPTION_REBUILDSCHEDULE_TIME_DEFAULT).toString());
+    const QDateTime lastBuild = QDateTime::fromString(
+        g_settings->value(OPTION_LASTREBUILD,
+                          OPTION_LASTREBUILD_DEFAULT).toString(),
+        Qt::ISODate);
+
+    // Arm the debt, but only in the tick that lands on the target: a start
+    // after the time has passed, or a machine that wakes up hours later, is not
+    // a reason to rebuild. The catalog is rebuilt on every start anyway.
+    if (launchy::dailyRebuildDue(now, target, lastBuild)) {
+        m_dailyRebuildOwed = launchy::dailyRebuildTarget(now.date(), target);
+    }
+
+    // A debt never survives its day: at midnight the target of the new day is a
+    // different moment, and carrying yesterday's over would be the catch-up
+    // this schedule deliberately does not do.
+    if (m_dailyRebuildOwed.isValid() && m_dailyRebuildOwed.date() != now.date()) {
+        qDebug() << "LaunchyWidget::dailyRebuildTick, day changed, dropping the rebuild owed for"
+                 << m_dailyRebuildOwed.toString("HH:mm");
+        m_dailyRebuildOwed = QDateTime();
+    }
+
+    // Any rebuild that completed after the target settles the debt, whichever
+    // trigger ran it: F5, the tray, the interval timer, the startup rebuild.
+    if (m_dailyRebuildOwed.isValid() && lastBuild.isValid() && lastBuild >= m_dailyRebuildOwed) {
+        m_dailyRebuildOwed = QDateTime();
+    }
+
+    if (!m_dailyRebuildOwed.isValid()) {
+        return;
+    }
+
+    // A rebuild already in flight will record its own completion time, so
+    // there is nothing to add here; CatalogBuilder would drop a second
+    // request anyway, and asking again would only reset the interval timer.
+    if (m_catalogBuilder.isRunning()) {
+        return;
+    }
+
+    // Same rule as the interval timer: a rebuild costs CPU, so it waits until
+    // the user has been away for ten minutes. A platform that cannot report
+    // idle time answers -1 and is treated as idle, which is what makes the
+    // schedule fire on time on Linux.
+    //
+    // A veto here postpones, it does not cancel: the debt survives and the next
+    // tick asks again, so a rebuild due at 04:00 that found the user typing
+    // happens at the first idle minute after that.
+    const int idleSeconds = launchy::platform().systemIdleSeconds();
+    if (idleSeconds >= 0 && idleSeconds < CATALOG_REBUILD_SYSTEM_IDLE_SECONDS) {
+        qDebug() << "LaunchyWidget::dailyRebuildTick, system idle for" << idleSeconds
+                 << "seconds, rebuild owed for" << m_dailyRebuildOwed.toString("HH:mm")
+                 << "postponed";
+        return;
+    }
+
+    qDebug() << "LaunchyWidget::dailyRebuildTick, rebuilding the catalog scheduled for"
+             << m_dailyRebuildOwed.toString("HH:mm");
+    buildCatalog();
+}
+
 void LaunchyWidget::buildCatalog() {
     m_rebuildTimer->stop();
 
@@ -1955,6 +2092,11 @@ void LaunchyWidget::showOptionDialog() {
         if (!m_optionDialog) {
             m_optionDialog = new OptionDialog(&m_catalogBuilder, m_catalog,
                                               nullptr);
+            // The dialog writes the schedule settings on accept; re-arming here
+            // keeps the timer state in the widget that owns it, instead of
+            // having the dialog reach back for g_mainWidget.
+            connect(m_optionDialog, &QDialog::accepted,
+                    this, &LaunchyWidget::startDailyRebuildTimer);
         }
 
         QRect rectScreen = screen->geometry();

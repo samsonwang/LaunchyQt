@@ -52,7 +52,9 @@ QStringList allOptionKeys() {
         << OPTION_PROXY_SERVER_PORT << OPTION_PROXY_REQUIRE_PASSWORD
         << OPTION_PROXY_USERNAME << OPTION_PROXY_PASSWORD
         // system
-        << OPTION_REBUILDTIMER << OPTION_SHOWHIDDENFILES << OPTION_SHOWNETWORK
+        << OPTION_REBUILDTIMER << OPTION_REBUILDSCHEDULE
+        << OPTION_REBUILDSCHEDULE_TIME << OPTION_LASTREBUILD
+        << OPTION_SHOWHIDDENFILES << OPTION_SHOWNETWORK
         << OPTION_DEBUG_LOG << OPTION_LANGUAGE;
 }
 
@@ -148,6 +150,12 @@ void TestOptionItem::numericDefaultsAreInRange() {
 
     // A zero rebuild timer would ask for a rebuild on every pass
     QVERIFY(OPTION_REBUILDTIMER_DEFAULT > 0);
+    // The daily schedule is off unless the user asks for it, and its default
+    // time has to be one parseRebuildTime() accepts or the schedule would be
+    // enabled and still never fire
+    QVERIFY(!OPTION_REBUILDSCHEDULE_DEFAULT);
+    QVERIFY(OPTION_REBUILDSCHEDULE_TIME_DEFAULT != nullptr);
+    QVERIFY(OPTION_LASTREBUILD_DEFAULT != nullptr);
     // Interval is in hours; zero would pass the "next check" test on every start
     QVERIFY(OPTION_UPDATE_CHECK_INTERVAL_DEFAULT > 0);
     // A zero history limit disables the usage ranking that ranking relies on

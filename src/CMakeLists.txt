@@ -223,6 +223,12 @@ endif ()
 set (SOURCES_LAUNCHY
   ${SRC_DIR}/Launchy/AnimationLabel.h
   ${SRC_DIR}/Launchy/AnimationLabel.cpp
+  ${SRC_DIR}/Launchy/CatalogLock.h
+  ${SRC_DIR}/Launchy/CatalogLock.cpp
+  ${SRC_DIR}/Launchy/CatalogUpdateChannel.h
+  ${SRC_DIR}/Launchy/CatalogUpdateChannel.cpp
+  ${SRC_DIR}/Launchy/CatalogUpdateCommand.h
+  ${SRC_DIR}/Launchy/CatalogUpdateCommand.cpp
   ${SRC_DIR}/Launchy/CharLineEdit.h
   ${SRC_DIR}/Launchy/CharLineEdit.cpp
   ${SRC_DIR}/Launchy/CharListWidget.h
@@ -450,6 +456,8 @@ target_sources (LaunchyCore
   ${SRC_DIR}/Core/CatalogSlow.cpp
   ${SRC_DIR}/Core/CatalogRanking.h
   ${SRC_DIR}/Core/CatalogRanking.cpp
+  ${SRC_DIR}/Core/CatalogSchedule.h
+  ${SRC_DIR}/Core/CatalogSchedule.cpp
   ${SRC_DIR}/Core/CommandHistory.h
   ${SRC_DIR}/Core/CommandHistory.cpp
   ${SRC_DIR}/Core/Directory.h
@@ -920,6 +928,40 @@ set_target_properties (Plugin.UWPApp PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/UWPApp")
 endif ()
 ##################################################
+if (WIN32)
+# plugin: Everything
+#
+# Everything's file index is reachable only through its SDK DLL, which is loaded
+# at run time (QLibrary, see EverythingApi.cpp): nothing links against it, so a
+# missing DLL costs the plugin's results and nothing else. Windows-only for the
+# same reason -- the index is a Windows program.
+add_library (Plugin.Everything MODULE)
+
+set_target_properties(Plugin.Everything PROPERTIES
+  OUTPUT_NAME "Everything")
+
+set (SOURCES_EVERYTHING
+  ${SRC_DIR}/Plugins/Everything/Everything.h
+  ${SRC_DIR}/Plugins/Everything/Everything.cpp
+  ${SRC_DIR}/Plugins/Everything/EverythingApi.h
+  ${SRC_DIR}/Plugins/Everything/EverythingApi.cpp
+  ${SRC_DIR}/Plugins/Everything/EverythingQuery.h
+  ${SRC_DIR}/Plugins/Everything/EverythingQuery.cpp
+  ${SRC_DIR}/Plugins/Everything/gui.h
+  ${SRC_DIR}/Plugins/Everything/gui.cpp)
+
+target_sources (Plugin.Everything
+  PRIVATE ${SOURCES_EVERYTHING})
+
+target_link_libraries (Plugin.Everything
+  PUBLIC Qt${QT_MAJOR_VERSION}::Core
+  PRIVATE Qt${QT_MAJOR_VERSION}::Widgets
+  PRIVATE PluginInterface)
+
+set_target_properties (Plugin.Everything PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Everything")
+endif ()
+##################################################
 # plugin: Verby
 add_library (Plugin.Verby MODULE)
 
@@ -977,6 +1019,7 @@ if (WIN32)
     Plugin.Runner
     Plugin.Tasky
     Plugin.UWPApp
+    Plugin.Everything
     Plugin.Verby)
 else ()
   set (PYTHON_PLUGINS_DEPENDS

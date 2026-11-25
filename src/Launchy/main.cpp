@@ -31,6 +31,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "MemProfiler.h"
 #include "LaunchyApp.h"
 #include "LaunchyWidget.h"
+#include "CatalogUpdateCommand.h"
 
 namespace {
 
@@ -77,7 +78,12 @@ int main(int argc, char* argv[]) {
 
     // -debug comes before everything else: it opens the log file, and every step
     // below wants to be able to explain a failure there.
-    if (option.debug) {
+    //
+    // Except on the catalog update path: that run writes its own
+    // catalog-update.log, and opening launchy.log here would truncate the log of
+    // the GUI that is running right now (Logger opens it with "w"). -debug keeps
+    // its meaning for the launcher; the command is always explained in full.
+    if (option.debug && !option.updateCatalog) {
         launchy::log::setDebugLogEnabled(true);
         // [MEMPROF] output goes through qInfo(), which only lands in
         // launchy.log under -debug, so turn on sampling at the same time.
@@ -95,6 +101,15 @@ int main(int argc, char* argv[]) {
     // the one in profiles/<name>/.
     if (!option.profile.isEmpty()) {
         launchy::SettingsManager::instance().setProfileName(option.profile);
+    }
+
+    // A maintenance run, not the launcher: ask the instance that owns this
+    // configuration directory to rebuild its catalog, then return. Deliberately
+    // before initApplication() -- this path must not create a QApplication, so
+    // it also works with no desktop session at all (cron, or a scheduled task
+    // that runs whether or not the user is logged on).
+    if (option.updateCatalog) {
+        return launchy::runCatalogUpdateCommand(argc, argv, option);
     }
 
     // The application object (QApplication) and the platform are separate now:

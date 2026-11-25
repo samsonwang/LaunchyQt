@@ -65,6 +65,15 @@ const int       OPTION_AUTOSUGGESTDELAY_DEFAULT               = 1000;
 const char*     OPTION_REBUILDTIMER                           = "GenOps/rebuildTimer";
 const int       OPTION_REBUILDTIMER_DEFAULT                   = 30;
 
+const char*     OPTION_REBUILDSCHEDULE                        = "GenOps/rebuildSchedule";
+const bool      OPTION_REBUILDSCHEDULE_DEFAULT                = false;
+
+const char*     OPTION_REBUILDSCHEDULE_TIME                   = "GenOps/rebuildScheduleTime";
+const char*     OPTION_REBUILDSCHEDULE_TIME_DEFAULT           = "04:00";
+
+const char*     OPTION_LASTREBUILD                            = "GenOps/lastRebuild";
+const char*     OPTION_LASTREBUILD_DEFAULT                    = "";
+
 const char*     OPTION_NUMVIEWABLE                            = "GenOps/numviewable";
 const int       OPTION_NUMVIEWABLE_DEFAULT                    = 4;
 

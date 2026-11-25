@@ -30,7 +30,8 @@ StartupOption::StartupOption()
       rescan(false),
       exit(false),
       debug(false),
-      multiple(false) {
+      multiple(false),
+      updateCatalog(false) {
 }
 
 StartupOption parseStartupOption(const QStringList& arguments) {
@@ -45,6 +46,8 @@ StartupOption parseStartupOption(const QStringList& arguments) {
     parser.addOption(QCommandLineOption("show", "show the launcher"));
     parser.addOption(QCommandLineOption("options", "show the options dialog"));
     parser.addOption(QCommandLineOption("rescan", "rebuild the catalog on start"));
+    parser.addOption(QCommandLineOption("update-catalog",
+                                        "ask the running instance to rebuild the catalog, then exit"));
     parser.addOption(QCommandLineOption("exit", "quit instead of running"));
     parser.addOption(QCommandLineOption("debug", "write debug output to launchy.log"));
     parser.addOption(QCommandLineOption("multiple", "start even if another instance is running"));
@@ -59,6 +62,7 @@ StartupOption parseStartupOption(const QStringList& arguments) {
     option.show = parser.isSet("show");
     option.options = parser.isSet("options");
     option.rescan = parser.isSet("rescan");
+    option.updateCatalog = parser.isSet("update-catalog");
     option.exit = parser.isSet("exit");
     option.debug = parser.isSet("debug");
     option.multiple = parser.isSet("multiple");

@@ -39,6 +39,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "Core/Logger.h"
 #include "Core/Catalog.h"
 #include "Core/CatalogBuilder.h"
+#include "Core/CatalogSchedule.h"
 #include "Core/OptionItem.h"
 #include "Core/PluginRegistry.h"
 #include "Core/SettingsManager.h"
@@ -256,6 +257,10 @@ void OptionDialog::autoRebuildCheckChanged(bool checked) {
     // genRebuildMinutes has a minimum of 1 (see OptionDialog.ui), so its value
     // is always valid: only the enabled state has to follow the check box.
     m_pUi->genRebuildMinutes->setEnabled(checked);
+}
+
+void OptionDialog::scheduledRebuildCheckChanged(bool checked) {
+    m_pUi->timeEditScheduledRebuild->setEnabled(checked);
 }
 
 void OptionDialog::skinChanged(const QString& newSkin) {
@@ -1141,6 +1146,18 @@ void OptionDialog::initSystemWidget() {
     m_pUi->checkBoxRebuildCatalog->setChecked(rebuildInterval > 0);
     autoRebuildCheckChanged(m_pUi->checkBoxRebuildCatalog->isChecked());
 
+    m_pUi->checkBoxScheduledRebuild->setChecked(
+        g_settings->value(OPTION_REBUILDSCHEDULE, OPTION_REBUILDSCHEDULE_DEFAULT).toBool());
+    const QTime scheduledTime = launchy::parseRebuildTime(
+        g_settings->value(OPTION_REBUILDSCHEDULE_TIME,
+                          OPTION_REBUILDSCHEDULE_TIME_DEFAULT).toString());
+    if (scheduledTime.isValid()) {
+        m_pUi->timeEditScheduledRebuild->setTime(scheduledTime);
+    }
+    connect(m_pUi->checkBoxScheduledRebuild, &QCheckBox::toggled,
+            this, &OptionDialog::scheduledRebuildCheckChanged);
+    scheduledRebuildCheckChanged(m_pUi->checkBoxScheduledRebuild->isChecked());
+
     m_pUi->checkBoxShowHidden->setChecked(g_settings->value(OPTION_SHOWHIDDENFILES, OPTION_SHOWHIDDENFILES_DEFAULT).toBool());
     m_pUi->checkBoxShowNetwork->setChecked(g_settings->value(OPTION_SHOWNETWORK, OPTION_SHOWNETWORK_DEFAULT).toBool());
 
@@ -1184,6 +1201,13 @@ void OptionDialog::initSystemWidget() {
 void OptionDialog::saveSystemSettings() {
     g_settings->setValue(OPTION_REBUILDTIMER,
                          m_pUi->checkBoxRebuildCatalog->isChecked() ? m_pUi->genRebuildMinutes->value() : 0);
+
+    g_settings->setValue(OPTION_REBUILDSCHEDULE,
+                         m_pUi->checkBoxScheduledRebuild->isChecked());
+    // Written even while the check box is off: the time the user picked is
+    // theirs to keep, so switching the schedule back on does not reset it.
+    g_settings->setValue(OPTION_REBUILDSCHEDULE_TIME,
+                         m_pUi->timeEditScheduledRebuild->time().toString("HH:mm"));
 
     g_settings->setValue(OPTION_SHOWHIDDENFILES, m_pUi->checkBoxShowHidden->isChecked());
     g_settings->setValue(OPTION_SHOWNETWORK, m_pUi->checkBoxShowNetwork->isChecked());

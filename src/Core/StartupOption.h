@@ -39,6 +39,11 @@ struct StartupOption {
     bool exit;        // -exit: quit instead of running
     bool debug;       // -debug: write debug output to launchy.log
     bool multiple;    // -multiple: start even if another instance is running
+    // -update-catalog: ask the instance that owns this configuration directory
+    // to rebuild its catalog, then exit. It overrides show/options/rescan/exit:
+    // this is a maintenance run, not the launcher, and it is the only mode that
+    // never creates a QApplication (see Launchy/CatalogUpdateCommand.h).
+    bool updateCatalog;
     QString profile;  // -profile <name>, empty when not given
 };
 

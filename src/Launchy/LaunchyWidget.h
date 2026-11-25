@@ -22,6 +22,7 @@
 #include <QWidget>
 #include <QSystemTrayIcon>
 #include <QLabel>
+#include <QDateTime>
 #include <QUrl>
 
 
@@ -34,6 +35,8 @@
 
 #include "Platform/IconExtractor.h"
 
+#include "CatalogLock.h"
+
 class QPushButton;
 class QHotkey;
 
@@ -45,6 +48,7 @@ class IconDelegate;
 class CharListWidget;
 class CharLineEdit;
 class OptionDialog;
+class CatalogUpdateChannel;
 
 // Passed to QCoreApplication::exit() to mean "start over with the same command
 // line" rather than "quit". main() compares the event loop's exit code against
@@ -72,6 +76,9 @@ public:
     void setSkin(const QString& name);
     int getHotkey() const;
     void startRebuildTimer();
+    // (Re)arm the daily schedule poll. Called at startup and whenever the
+    // options dialog is accepted, so a new time takes effect without a restart.
+    void startDailyRebuildTimer();
 
     void showTrayIcon();
     void hideTrayIcon();
@@ -161,6 +168,9 @@ protected slots:
     void exit();
     // m_rebuildTimer, gated by the system idle time
     void scheduledBuildCatalog();
+    // m_dailyRebuildTimer, gated by the same idle rule; fires only in the tick
+    // that lands on the scheduled time
+    void dailyRebuildTick();
     void onAlternativeListRowChanged(int index);
     void onAlternativeListKeyPressed(QKeyEvent* event);
     void onAlternativeListFocusOut();
@@ -198,6 +208,15 @@ protected:
     QAction* m_actExit;
 
     QTimer* m_rebuildTimer;
+    // Daily rebuild schedule. Deliberately not m_rebuildTimer: that one is a
+    // relative interval which buildCatalog() restarts on every build, so
+    // reusing it would let the interval decide when the daily target fires.
+    QTimer* m_dailyRebuildTimer;
+    // The target instant this process watched arrive and still owes a rebuild
+    // for; invalid when nothing is owed. Armed by dailyRebuildTick() on the
+    // scheduled tick and cleared once a rebuild completes or the day changes --
+    // it is never carried into the next day.
+    QDateTime m_dailyRebuildOwed;
     QTimer* m_dropTimer;
     // debounce timer that defers the catalog search while the user is
     // typing rapidly; only the final query after a short idle window triggers it.
@@ -212,6 +231,14 @@ protected:
     IconExtractor m_iconExtractor;
 
     CommandHistory m_history;
+    // The liveness beacon for this configuration directory (see CatalogLock) and
+    // the channel `launchy --update-catalog` posts its requests to. The lock is a
+    // value member: released when this object dies, and reclaimed by the next
+    // prober when it dies without running destructors. Both are declared ahead of
+    // the catalog and its builder so that the builder stays the last member
+    // destroyed -- its worker thread has to stop before anything else goes.
+    CatalogLock m_catalogLock;
+    CatalogUpdateChannel* m_updateChannel;
     // The catalog and the builder that fills it are both owned here. Declared
     // last so the builder (destroyed first) has already stopped its worker
     // thread; the catalog itself is deleted in the destructor, right after

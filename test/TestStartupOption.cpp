@@ -43,6 +43,7 @@ void verifyNothingRequested(const StartupOption& option) {
     QVERIFY(!option.exit);
     QVERIFY(!option.debug);
     QVERIFY(!option.multiple);
+    QVERIFY(!option.updateCatalog);
     QVERIFY(option.profile.isEmpty());
 }
 
@@ -63,6 +64,10 @@ private slots:
     void profileAcceptsTheEqualsForm();
     void profileWithoutAValueStaysEmpty();
 
+    // --- -update-catalog ---
+    void updateCatalogIsReportedAlongsideTheOthers();
+    void updateCatalogKeepsTheProfile();
+
     // --- what is deliberately NOT an option ---
     void slashPrefixIsNotAnOption();
     void optionNamesAreCaseSensitive();
@@ -80,6 +85,7 @@ void TestStartupOption::everyDocumentedFlagIsParsed() {
     QVERIFY(parseStartupOption(commandLine("-show")).show);
     QVERIFY(parseStartupOption(commandLine("-options")).options);
     QVERIFY(parseStartupOption(commandLine("-rescan")).rescan);
+    QVERIFY(parseStartupOption(commandLine("-update-catalog")).updateCatalog);
     QVERIFY(parseStartupOption(commandLine("-exit")).exit);
     QVERIFY(parseStartupOption(commandLine("-debug")).debug);
     QVERIFY(parseStartupOption(commandLine("-multiple")).multiple);
@@ -141,6 +147,25 @@ void TestStartupOption::optionNamesAreCaseSensitive() {
 void TestStartupOption::unknownOptionKeepsTheFlagsBeforeIt() {
     const StartupOption option = parseStartupOption(commandLine("-show", "-bogus"));
     QVERIFY(option.show);
+}
+
+// -update-catalog is a maintenance run rather than a way to show the launcher:
+// main() returns into runCatalogUpdateCommand() before the application object
+// exists, so the flags it was combined with are never acted on. The parser only
+// reports what was on the command line -- the precedence lives in main(), where
+// the early return is.
+void TestStartupOption::updateCatalogIsReportedAlongsideTheOthers() {
+    const StartupOption option = parseStartupOption(commandLine("-update-catalog", "-show"));
+    QVERIFY(option.updateCatalog);
+    QVERIFY(option.show);
+}
+
+// The scheduled task has to reach the same profile as the running launcher, so
+// the option has to survive being combined with the maintenance flag.
+void TestStartupOption::updateCatalogKeepsTheProfile() {
+    const StartupOption option = parseStartupOption(commandLine("-update-catalog", "-profile", "work"));
+    QVERIFY(option.updateCatalog);
+    QCOMPARE(option.profile, QString("work"));
 }
 
 QTEST_APPLESS_MAIN(TestStartupOption)

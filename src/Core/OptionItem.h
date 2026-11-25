@@ -140,6 +140,21 @@ extern const char*      OPTION_PROXY_PASSWORD_DEFAULT;
 extern const char*      OPTION_REBUILDTIMER;
 extern const int        OPTION_REBUILDTIMER_DEFAULT;
 
+// Daily rebuild schedule. Independent of OPTION_REBUILDTIMER, which is a
+// relative interval: the two rules can be on at the same time and each one
+// triggers its own rebuild.
+extern const char*      OPTION_REBUILDSCHEDULE;
+extern const bool       OPTION_REBUILDSCHEDULE_DEFAULT;
+
+extern const char*      OPTION_REBUILDSCHEDULE_TIME;
+extern const char*      OPTION_REBUILDSCHEDULE_TIME_DEFAULT;
+
+// Wall-clock time (ISO 8601) of the last rebuild that completed. Persisted so
+// that a second start on the same day does not rebuild again; written on every
+// completed rebuild and reaches the ini with the rest of the settings.
+extern const char*      OPTION_LASTREBUILD;
+extern const char*      OPTION_LASTREBUILD_DEFAULT;
+
 extern const char*      OPTION_SHOWHIDDENFILES;
 extern const bool       OPTION_SHOWHIDDENFILES_DEFAULT;
 

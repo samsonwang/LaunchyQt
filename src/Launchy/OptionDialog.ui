@@ -1906,6 +1906,45 @@ p, li { white-space: pre-wrap; }
            </layout>
           </item>
           <item>
+           <layout class="QHBoxLayout" name="horizontalLayoutScheduledRebuild">
+            <property name="topMargin">
+             <number>2</number>
+            </property>
+            <property name="bottomMargin">
+             <number>2</number>
+            </property>
+            <item>
+             <widget class="QCheckBox" name="checkBoxScheduledRebuild">
+              <property name="toolTip">
+               <string>Rebuilds once a day, at the first moment the computer has been idle for ten minutes after this time. If Launchy is not running then, the next start catches up.</string>
+              </property>
+              <property name="text">
+               <string>Also rebuild catalog daily at</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QTimeEdit" name="timeEditScheduledRebuild">
+              <property name="sizePolicy">
+               <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                <horstretch>0</horstretch>
+                <verstretch>0</verstretch>
+               </sizepolicy>
+              </property>
+              <property name="minimumSize">
+               <size>
+                <width>90</width>
+                <height>22</height>
+               </size>
+              </property>
+              <property name="displayFormat">
+               <string>HH:mm</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
            <widget class="QCheckBox" name="checkBoxShowHidden">
             <property name="text">
              <string>Show hidden files in browse mode</string>
