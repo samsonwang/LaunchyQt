@@ -276,6 +276,8 @@ set (SOURCES_LAUNCHY
 # be inline. The application object (LaunchyApp, a QApplication) is deliberately NOT
 # here: it lives in the executable so this library stays free of QApplication.
 set (SOURCES_PLATFORM_COMMON
+  ${SRC_DIR}/Platform/EnvPath.h
+  ${SRC_DIR}/Platform/EnvPath.cpp
   ${SRC_DIR}/Platform/IconExtractor.h
   ${SRC_DIR}/Platform/IconExtractor.cpp
   ${SRC_DIR}/Platform/IconProviderBase.h

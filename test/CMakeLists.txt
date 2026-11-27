@@ -125,6 +125,11 @@ launchy_add_test (TestPlatform)
 # The one test that exercises the seam itself: platform() and the inert fallback
 # both belong to the platform library, so this test links it.
 target_link_libraries (TestPlatform PRIVATE LaunchyPlatform)
+launchy_add_test (TestEnvPath)
+# Same reason: compactEnvironmentPath() is a platform-library unit (it is what
+# PlatformWin::defaultCatalogDirectories() folds its paths with), so the test
+# links the library instead of compiling the .cpp a second time.
+target_link_libraries (TestEnvPath PRIVATE LaunchyPlatform)
 launchy_add_test (TestOptionItem)
 # Compile-time only: the test asserts the stored proxy type against the
 # QNetworkProxy enumerator, and an enumerator leaves no symbol behind -- the

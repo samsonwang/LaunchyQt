@@ -235,6 +235,15 @@ QString PlatformLinux::expandEnvironmentVars(const QString& txt) const {
     return out;
 }
 
+// Nothing to fold here: the built-in catalog directories are already spelled
+// account-independent ("/usr/share/applications/", "~/.local/share/..."), and the
+// home shorthand this platform understands is "~", not a %VAR% the user could
+// have written. An absolute path stays absolute -- which indexes fine, it just
+// does not survive moving the profile.
+QString PlatformLinux::compactEnvironmentVars(const QString& path) const {
+    return path;
+}
+
 namespace {
 
 // Which desktop environment is running. Only the Linux runProgram needs this

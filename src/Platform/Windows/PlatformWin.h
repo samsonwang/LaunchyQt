@@ -44,6 +44,7 @@ public:
     virtual QMap<QString, QList<QString>> directories() const;
     virtual QList<Directory> defaultCatalogDirectories() const;
     virtual QString expandEnvironmentVars(const QString& vars) const;
+    virtual QString compactEnvironmentVars(const QString& path) const;
 
     virtual bool supportsAlphaBorder() const;
     virtual bool getComputers(QStringList& computers) const;
@@ -58,6 +59,10 @@ public:
     virtual void alterItem(CatItem* item) const;
 
 private:
+    // The shell's answer for one catalog folder, stored folded; 'fallback' is the
+    // stock %VAR% location, used only when the shell has no answer at all.
+    QString catalogFolderName(int csidl, const char* fallback) const;
+
     // unique_ptr, not a member by value: the header would otherwise have to
     // pull in windows.h and dbghelp.h for everyone who only asks a platform
     // question. Complete type at the destructor, which is defined in the .cpp.

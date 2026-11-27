@@ -37,6 +37,7 @@ public:
     virtual QMap<QString, QList<QString>> directories() const;
     virtual QList<Directory> defaultCatalogDirectories() const;
     virtual QString expandEnvironmentVars(const QString& vars) const;
+    virtual QString compactEnvironmentVars(const QString& path) const;
 
     virtual bool supportsAlphaBorder() const;
 

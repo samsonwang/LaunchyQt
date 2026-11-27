@@ -509,7 +509,19 @@ void OptionDialog::catRescanClicked(bool val) {
 void OptionDialog::onAddDefaultDirsClicked(bool c) {
     Q_UNUSED(c)
 
-    if (!SettingsManager::instance().mergeDefaultCatalogDirectories(m_memDirs)) {
+    // Fix up stale user profile paths and add the built-in catalog directories,
+    // both on demand only, they are never applied when Launchy starts.
+    //
+    // The platform hook is adapted here, at the only place that knows the
+    // platform seam: a configured "%APPDATA%\..." entry only compares equal to
+    // the built-in one after the expansion the catalog builder will apply
+    // anyway -- and this is also the action that replaces the absolute path of
+    // the current account with that variable spelling.
+    const auto expand = [](const QString& path) {
+        return platform().expandEnvironmentVars(path);
+    };
+
+    if (!SettingsManager::instance().mergeDefaultCatalogDirectories(m_memDirs, expand)) {
         QMessageBox::information(this, tr("Launchy"),
                                  tr("The catalog directories are already up to date."),
                                  QMessageBox::Ok);

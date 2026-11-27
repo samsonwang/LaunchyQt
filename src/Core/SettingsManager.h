@@ -23,6 +23,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <QMap>
 #include <QString>
 
+#include <functional>
+
 #include "Directory.h"
 
 namespace launchy {
@@ -36,6 +38,13 @@ public:
     // list. The caller supplies both, so the same code runs against the real
     // platform and against a temporary profile in the tests -- which is why
     // this file knows nothing about the platform library.
+    //
+    // The defaults are written as they are given. A platform that can spell a
+    // profile location as a variable delivers them that way already (see
+    // PlatformBase::defaultCatalogDirectories), so a brand new profile starts
+    // out with "%APPDATA%\..." instead of the account name. An ini that already
+    // exists is never rewritten: its names are stored exactly as they are, here
+    // and in writeCatalogDirectories.
     void load(const QMap<QString, QList<QString>>& roots,
               const QList<Directory>& defaultCatalogDirectories);
 
@@ -65,8 +74,24 @@ public:
 
     // Fix up catalog directories that point into another user's profile, add
     // the built-in ones and move them to the front. The list is only modified
-    // in memory, returns true when 'directories' was modified
-    bool mergeDefaultCatalogDirectories(QList<Directory>& directories);
+    // in memory, returns true when 'directories' was modified.
+    //
+    // 'expand' resolves %VAR% references the way the catalog builder does
+    // (PlatformBase::expandEnvironmentVars), so a configured "%APPDATA%\..."
+    // entry matches its own built-in counterpart whatever the platform spells
+    // it like: without it the merge re-adds the other spelling and the folder is
+    // indexed -- and listed -- twice. The expansion is only used for comparing.
+    // Empty means "compare literally", which is all a platform without
+    // environment expansion can do.
+    //
+    // This is the ONE place that may replace a stored name: the user asked to
+    // restore the defaults, so an entry that names a built-in folder but spells
+    // it with the absolute path of this account takes over the built-in
+    // spelling ("%APPDATA%\..."). An entry that already uses a variable keeps it.
+    // Loading settings and saving them store names exactly as they are.
+    bool mergeDefaultCatalogDirectories(
+        QList<Directory>& directories,
+        const std::function<QString(const QString&)>& expand = {});
 
 private:
     SettingsManager();

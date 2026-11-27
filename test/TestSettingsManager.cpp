@@ -75,6 +75,11 @@ private slots:
     void profileIsAppendedToEveryPath();
     void defaultsAreWrittenOnFirstLoad();
     void mergePutsDefaultsFirstAndDropsDuplicates();
+    void mergeExpandsEnvironmentVarsBeforeComparing();
+    void writeStoresNamesVerbatim();
+    void blankIniKeepsThePlatformDefaults();
+    void loadDoesNotRewriteStoredPaths();
+    void mergeRestoresTheVariableSpelling();
     void writtenCatalogDirectoriesReadBack();
     void setPortableMovesTheFiles();
     void setPortableFailureKeepsModeAndReopensSettings();
@@ -199,6 +204,170 @@ void TestSettingsManager::mergePutsDefaultsFirstAndDropsDuplicates() {
 
     // Running it again on the merged list changes nothing
     QVERIFY(!settings.mergeDefaultCatalogDirectories(stored));
+}
+
+void TestSettingsManager::mergeExpandsEnvironmentVarsBeforeComparing() {
+    const QString base = caseDir("mergeexpand");
+    // The built-in entry is the current user's own folder -- CSIDL resolves to
+    // exactly this, and it keeps fixCatalogUserPaths() out of the picture (it
+    // rewrites paths that belong to another profile, including a fake one).
+    const QString profile = QDir::fromNativeSeparators(QDir::homePath())
+        + "/AppData/Roaming";
+    const QString startMenu = profile + "/Microsoft/Windows/Start Menu";
+    const QString userStartMenu = "%APPDATA%/Microsoft/Windows/Start Menu";
+
+    SettingsManager& settings = SettingsManager::instance();
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults({startMenu}));
+
+    // The built-in entry is absolute (it comes from the shell), the configured
+    // one may use an environment variable. Both spellings address the same
+    // folder, so the comparison has to expand first -- this fake does what
+    // PlatformWin::expandEnvironmentVars would do on Windows.
+    const auto expand = [&profile](const QString& path) {
+        return QString(path).replace("%APPDATA%", profile);
+    };
+
+    // A configured %APPDATA% entry in front of another directory: the merge
+    // must keep that entry where it is, keep the custom one, and NOT add the
+    // absolute default next to it (that used to index the folder twice).
+    QList<Directory> stored = makeDefaults({"D:/custom", userStartMenu});
+    QVERIFY(settings.mergeDefaultCatalogDirectories(stored, expand));
+    QCOMPARE(namesOf(stored), QStringList({userStartMenu, "D:/custom"}));
+
+    // Both spellings in the same list collapse into one entry, and it is the
+    // user's spelling that survives
+    QList<Directory> both = makeDefaults({userStartMenu, startMenu});
+    QVERIFY(settings.mergeDefaultCatalogDirectories(both, expand));
+    QCOMPARE(namesOf(both), QStringList({userStartMenu}));
+
+    // ... and a list that already matches compares clean
+    QVERIFY(!settings.mergeDefaultCatalogDirectories(stored, expand));
+
+    // Without an expander the two spellings are just different strings; a
+    // platform that cannot expand has to compare literally, and then the
+    // duplicate is expected (that is why the caller passes the hook).
+    QList<Directory> literal = makeDefaults({userStartMenu});
+    QVERIFY(settings.mergeDefaultCatalogDirectories(literal));
+    QCOMPARE(literal.count(), 2);
+}
+
+void TestSettingsManager::writeStoresNamesVerbatim() {
+    const QString base = caseDir("verbatim");
+    const QString appData = QDir::fromNativeSeparators(QDir::homePath())
+        + "/AppData/Roaming";
+    const QString startMenu = appData + "/Microsoft/Windows/Start Menu";
+    const QString foldedStartMenu = "%APPDATA%/Microsoft/Windows/Start Menu";
+
+    SettingsManager& settings = SettingsManager::instance();
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults({startMenu}));
+
+    // The first start writes the built-in defaults exactly as the platform
+    // reported them -- no path rewriting anywhere in the settings store, so what
+    // the file holds is what the user (or the platform) put there.
+    g_settings->sync();
+    QCOMPARE(namesOf(settings.readCatalogDirectories()), QStringList({startMenu}));
+
+    // Saving is never a converter: both spellings survive untouched, and the
+    // caller's list is left alone (the dialog shows what was typed).
+    QList<Directory> toWrite = makeDefaults({startMenu, foldedStartMenu, "D:/Portable"});
+    settings.writeCatalogDirectories(toWrite);
+    g_settings->sync();
+
+    QCOMPARE(namesOf(settings.readCatalogDirectories()),
+             QStringList({startMenu, foldedStartMenu, "D:/Portable"}));
+    QCOMPARE(namesOf(toWrite), QStringList({startMenu, foldedStartMenu, "D:/Portable"}));
+}
+
+void TestSettingsManager::blankIniKeepsThePlatformDefaults() {
+    const QString base = caseDir("blankini");
+
+    // What a Windows platform hands over: the shell's folders, written with the
+    // variable that describes them (net effect of
+    // PlatformWin::defaultCatalogDirectories -- checked there, not here).
+    const QStringList platformDefaults = {
+        "%PROGRAMDATA%/Microsoft/Windows/Start Menu",
+        "%APPDATA%/Microsoft/Windows/Start Menu",
+        "%PUBLIC%/Desktop",
+        "D:/custom"
+    };
+
+    // No ini yet: the defaults are written by load() itself, and they must go
+    // in as given -- the settings store is not a converter, the platform already
+    // produced the account-independent spelling.
+    QVERIFY(!QFile::exists(base + "/config/launchy.ini"));
+
+    SettingsManager& settings = SettingsManager::instance();
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults(platformDefaults));
+    g_settings->sync();
+
+    QCOMPARE(namesOf(settings.readCatalogDirectories()), platformDefaults);
+
+    // The file itself carries that spelling, not a resolved absolute path
+    QFile ini(base + "/config/launchy.ini");
+    QVERIFY(ini.open(QIODevice::ReadOnly));
+    const QString contents = QString::fromUtf8(ini.readAll());
+    QVERIFY(contents.contains("%APPDATA%"));
+    QVERIFY(contents.contains("%PROGRAMDATA%"));
+}
+
+void TestSettingsManager::loadDoesNotRewriteStoredPaths() {
+    const QString base = caseDir("foldload");
+    const QString appData = QDir::fromNativeSeparators(QDir::homePath())
+        + "/AppData/Roaming";
+    const QString startMenu = appData + "/Microsoft/Windows/Start Menu";
+
+    SettingsManager& settings = SettingsManager::instance();
+
+    // An ini written before the platform folded its defaults
+    QDir().mkpath(base + "/config");
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults({startMenu}));
+    // A real profile carries the version LaunchyWidget stamps after the first
+    // run; without it load() takes the "fresh ini" path and rewrites the
+    // defaults, which has nothing to do with the question asked here.
+    g_settings->setValue(OPTION_VERSION, 30110);
+    g_settings->sync();
+    QCOMPARE(namesOf(settings.readCatalogDirectories()), QStringList({startMenu}));
+
+    // Loading is a read: the second start must leave the file exactly as the
+    // user has it, so a hand-edited ini is not quietly reverted either.
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults({startMenu}));
+    g_settings->sync();
+    QCOMPARE(namesOf(settings.readCatalogDirectories()), QStringList({startMenu}));
+}
+
+void TestSettingsManager::mergeRestoresTheVariableSpelling() {
+    const QString base = caseDir("mergefold");
+    const QString appData = QDir::fromNativeSeparators(QDir::homePath())
+        + "/AppData/Roaming";
+    const QString startMenu = appData + "/Microsoft/Windows/Start Menu";
+    const QString foldedStartMenu = "%APPDATA%/Microsoft/Windows/Start Menu";
+
+    // The expander resolves the variable the way PlatformWin does, so both
+    // spellings can be recognized as the same folder.
+    const auto expand = [&appData](const QString& path) {
+        return QString(path).replace("%APPDATA%", appData);
+    };
+
+    // Restoring the built-in list is the only action that may replace a stored
+    // name, and only in this direction: an entry that spells the current
+    // account's path out in full takes over the platform's %VAR% spelling.
+    SettingsManager& settings = SettingsManager::instance();
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults({foldedStartMenu}));
+
+    QList<Directory> stored = makeDefaults({startMenu, "D:/custom"});
+    QVERIFY(settings.mergeDefaultCatalogDirectories(stored, expand));
+    QCOMPARE(namesOf(stored), QStringList({foldedStartMenu, "D:/custom"}));
+
+    // An already matching list is not "modified" -- the dialog must not claim it
+    // changed something, so a second merge returns false.
+    QVERIFY(!settings.mergeDefaultCatalogDirectories(stored, expand));
+
+    // ... and the reverse never happens: an entry that already uses a variable
+    // keeps it even when the platform's own default is spelled out in full.
+    settings.load(makeRoots(base, base + "/portable"), makeDefaults({startMenu}));
+    QList<Directory> keep = makeDefaults({foldedStartMenu});
+    QVERIFY(!settings.mergeDefaultCatalogDirectories(keep, expand));
+    QCOMPARE(namesOf(keep), QStringList({foldedStartMenu}));
 }
 
 void TestSettingsManager::writtenCatalogDirectoriesReadBack() {

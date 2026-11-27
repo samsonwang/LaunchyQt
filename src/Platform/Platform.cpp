@@ -65,6 +65,12 @@ public:
         return vars;
     }
 
+    // ... and the same answer for the other direction: nothing to fold, so the
+    // path is as good as it is.
+    virtual QString compactEnvironmentVars(const QString& path) const {
+        return path;
+    }
+
     virtual void alterItem(CatItem* item) const {
         Q_UNUSED(item);
     }

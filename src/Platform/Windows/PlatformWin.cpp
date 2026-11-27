@@ -29,11 +29,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <QFileInfo>
 #include <QCoreApplication>
 #include <QProcessEnvironment>
+#include <QVarLengthArray>
 #include <QDir>
 #include <QDebug>
 
 #include "UtilWin.h"
 #include "Core/Directory.h"
+#include "Platform/EnvPath.h"
 #include "CrashDumper.h"
 
 namespace launchy {
@@ -181,6 +183,57 @@ void PlatformWin::runProgram(const QString& file, const QString& args,
     }
 }
 
+// Store a catalog location as "%APPDATA%\Microsoft\Windows\Start Menu" rather
+// than as the absolute path of whichever account is running: the shell answers
+// with "C:\Users\me\...", which silently stops matching the moment the account
+// is renamed or the profile is moved to another machine.
+//
+// Only the variables that describe a profile are considered, and the helper
+// picks the longest match, so %APPDATA% wins over %USERPROFILE% for the same
+// folder. A redirected location (Desktop moved to D:\) matches nothing and
+// keeps its absolute path -- there is no variable to stand for it, and the path
+// is right as it is.
+QString PlatformWin::compactEnvironmentVars(const QString& path) const {
+    static const char* const names[] = {
+        "APPDATA", "LOCALAPPDATA", "USERPROFILE",
+        "PROGRAMDATA", "PUBLIC", "SYSTEMROOT"
+    };
+
+    const QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+
+    QList<QPair<QString, QString>> variables;
+    for (const char* name : names) {
+        const QString value = env.value(QLatin1String(name));
+        if (!value.isEmpty()) {
+            variables.append(qMakePair(QLatin1String(name), value));
+        }
+    }
+
+    return compactEnvironmentPath(path, variables);
+}
+
+// Where a catalog folder is RIGHT NOW, stored folded. The shell is the source:
+// a Start Menu can be moved, a Desktop redirected into OneDrive, a whole profile
+// put on a network share -- and then the stock location below is simply wrong.
+// It is still the answer for the remaining case, a shell that cannot answer at
+// all (SHGetFolderPathW failed): an empty name would drop the entry silently,
+// while the stock location is very likely where the folder still is.
+QString PlatformWin::catalogFolderName(int csidl, const char* fallback) const {
+    const QString path = GetShellDirectory(csidl);
+    if (path.isEmpty()) {
+        qWarning() << "PlatformWin::defaultCatalogDirectories, no shell answer for CSIDL" << csidl
+                   << "using" << fallback;
+        return QString::fromLatin1(fallback);
+    }
+
+    return compactEnvironmentVars(path);
+}
+
+// The names come out of the shell folded (see compactEnvironmentVars), so every
+// profile that starts from these defaults -- a brand new one, and "restore
+// default directories" in the options dialog -- gets entries that survive an
+// account rename. CatalogBuilder expands them again right before indexing, so
+// what is actually walked is the same absolute path as before.
 QList<Directory> PlatformWin::defaultCatalogDirectories() const {
     QList<Directory> list;
 
@@ -188,23 +241,28 @@ QList<Directory> PlatformWin::defaultCatalogDirectories() const {
     dir.types << "*.lnk";
     dir.indexDirs = false;
 
-    dir.name = GetShellDirectory(CSIDL_COMMON_STARTMENU);
+    dir.name = catalogFolderName(CSIDL_COMMON_STARTMENU,
+                                 "%ProgramData%\\Microsoft\\Windows\\Start Menu");
     list.append(dir);
 
-    dir.name = GetShellDirectory(CSIDL_STARTMENU);
+    dir.name = catalogFolderName(CSIDL_STARTMENU,
+                                 "%APPDATA%\\Microsoft\\Windows\\Start Menu");
     list.append(dir);
 
-    dir.name = GetShellDirectory(CSIDL_COMMON_DESKTOPDIRECTORY);
+    dir.name = catalogFolderName(CSIDL_COMMON_DESKTOPDIRECTORY,
+                                 "%PUBLIC%\\Desktop");
     dir.indexExe = true;
     dir.depth = 1;
     list.append(dir);
 
-    dir.name = GetShellDirectory(CSIDL_DESKTOPDIRECTORY);
+    dir.name = catalogFolderName(CSIDL_DESKTOPDIRECTORY,
+                                 "%USERPROFILE%\\Desktop");
     dir.indexExe = true;
     dir.depth = 1;
     list.append(dir);
 
-    dir.name = GetShellDirectory(CSIDL_RECENT);
+    dir.name = catalogFolderName(CSIDL_RECENT,
+                                 "%APPDATA%\\Microsoft\\Windows\\Recent");
     dir.indexDirs = false;
     dir.indexExe = false;
     dir.depth = 1;
@@ -244,15 +302,37 @@ QMap<QString, QList<QString>> PlatformWin::directories() const {
 }
 
 QString PlatformWin::expandEnvironmentVars(const QString& vars) const {
-    QString result;
+    // An unknown %NAME% is not an error: the API returns the text untouched.
+    // Only a real failure makes the sizing call return 0, and then the
+    // configured value is handed back as-is -- the platform contract is "cannot
+    // expand, the value still stands", and returning an empty string would make
+    // the catalog builder index "" instead of the path the user wrote.
+    const DWORD size = ExpandEnvironmentStringsW(
+        reinterpret_cast<LPCWSTR>(vars.utf16()), nullptr, 0);
+    if (size == 0) {
+        qWarning() << "PlatformWin::expandEnvironmentVars, ExpandEnvironmentStrings failed,"
+                   << "error:" << GetLastError() << "path:" << vars;
+        return vars;
+    }
 
-    DWORD size = ExpandEnvironmentStringsW((LPCWSTR)vars.utf16(), NULL, 0);
-    if (size > 0) {
-        WCHAR* buffer = new WCHAR[size];
-        ExpandEnvironmentStringsW((LPCWSTR)vars.utf16(), buffer, size);
-        result = QString::fromWCharArray(buffer);
-        delete[] buffer;
-        buffer = nullptr;
+    QVarLengthArray<WCHAR, MAX_PATH> buffer(static_cast<int>(size));
+    const DWORD written = ExpandEnvironmentStringsW(
+        reinterpret_cast<LPCWSTR>(vars.utf16()), buffer.data(), size);
+    if (written == 0 || written > size) {
+        qWarning() << "PlatformWin::expandEnvironmentVars, expand failed,"
+                   << "error:" << GetLastError() << "size:" << size
+                   << "written:" << written << "path:" << vars;
+        return vars;
+    }
+
+    const QString result = QString::fromWCharArray(buffer.constData());
+
+    // A %NAME% that survives means the variable does not exist, so the
+    // directory will not resolve; this is the only place that can say why
+    // instead of silently indexing an empty path.
+    if (result.contains('%')) {
+        qWarning() << "PlatformWin::expandEnvironmentVars, unresolved variable,"
+                   << "path:" << vars << "result:" << result;
     }
 
     return result;

@@ -55,12 +55,15 @@ void TestPlatform::inertPlatformSaysNoPlatform() {
 }
 
 // No platform means "cannot expand", not "expand to nothing": the configured
-// value is still the best answer available.
+// value is still the best answer available. The compactor is the mirror image
+// and has to answer the same way -- "nothing to fold" is not "fold to nothing".
 void TestPlatform::inertPlatformLeavesPathsAlone() {
     cleanupPlatform();
 
     QCOMPARE(platform().expandEnvironmentVars("%TEMP%/Launchy"),
              QString("%TEMP%/Launchy"));
+    QCOMPARE(platform().compactEnvironmentVars("C:/Users/me/Desktop"),
+             QString("C:/Users/me/Desktop"));
 
     // Letting a null platform rewrite an item would corrupt the index
     CatItem item("C:/x/tool.exe", "tool");

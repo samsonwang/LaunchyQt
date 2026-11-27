@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <QFile>
 #include <QSettings>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QDebug>
 
 #include "PluginInterface/Runtime.h"
@@ -67,6 +68,20 @@ static bool isSameDirectoryPath(const QString& a, const QString& b) {
     return pathA.compare(pathB, pathCase) == 0;
 }
 
+// The text a directory entry compares by: expanded when the platform can
+// expand %VAR% references, otherwise the stored text. A platform that cannot
+// expand returns its input, and an empty answer means the expansion failed --
+// neither is a reason to compare against "".
+static QString comparableName(const QString& name,
+                              const std::function<QString(const QString&)>& expand) {
+    if (!expand) {
+        return name;
+    }
+
+    const QString expanded = expand(name);
+    return expanded.isEmpty() ? name : expanded;
+}
+
 // Detect catalog directory paths that point into another user's profile
 // (account renamed or settings migrated to another machine): extract the
 // user name from each path itself and compare it with the current user name.
@@ -89,6 +104,10 @@ static bool fixCatalogUserPaths(QList<Directory>& directories) {
         QStringLiteral("^((?:[A-Za-z]:)?/(?:Users|home)/)([^/]+)(/.*)?$"),
         QRegularExpression::CaseInsensitiveOption);
 
+    // The profile folders the OS creates itself; an entry that points into one
+    // of them is not a stale user path and must never be rewritten.
+    static const QStringList sharedProfiles{"Public", "Default", "Default User", "All Users"};
+
     bool changed = false;
 
     for (int i = 0; i < directories.count(); ++i) {
@@ -96,11 +115,33 @@ static bool fixCatalogUserPaths(QList<Directory>& directories) {
         const QString path = QDir::fromNativeSeparators(name);
         const QRegularExpressionMatch match = userPathRe.match(path);
 
-        // Skip paths without a profile segment, paths of the current user
-        // and paths that still exist (e.g. C:/Users/Public or other accounts)
+        // Skip paths without a profile segment and paths of the current user
         if (!match.hasMatch()
-            || match.captured(2).compare(currentUser, userCase) == 0
-            || QFile::exists(path)) {
+            || match.captured(2).compare(currentUser, userCase) == 0) {
+            continue;
+        }
+
+        const QString otherUser = match.captured(2);
+        bool shared = false;
+        for (const QString& profile : sharedProfiles) {
+            if (otherUser.compare(profile, userCase) == 0) {
+                shared = true;
+                break;
+            }
+        }
+        if (shared) {
+            continue;
+        }
+
+        // The path still exists, so it may belong to another real account of
+        // this machine -- but it may just as well be what a renamed account
+        // left behind, and nothing in the path tells the two apart. Keep it and
+        // say so: an entry that silently indexes nothing is worse than one the
+        // user knows about.
+        if (QFile::exists(path)) {
+            qWarning("SettingsManager::fixCatalogUserPaths, %s still exists, leave it alone; "
+                     "if %s was renamed, remove or edit that entry by hand",
+                     qPrintable(name), qPrintable(otherUser));
             continue;
         }
 
@@ -152,11 +193,19 @@ void SettingsManager::load(const QMap<QString, QList<QString>>& roots,
 
     const int nVersion = g_settings->value(OPTION_VERSION, OPTION_VERSION_DEFAULT).toInt();
     if (!QFile::exists(iniPath) || nVersion == OPTION_VERSION_DEFAULT) {
-        // Ini file doesn't exist, create some defaults and save them to disk
+        // Ini file doesn't exist, create some defaults and save them to disk.
+        // The names are the platform's, recorded as they are: it already stores
+        // a profile location as "%APPDATA%\..." (see
+        // PlatformWin::defaultCatalogDirectories), so a blank profile starts out
+        // with entries that survive an account rename.
         g_settings->setValue(OPTION_VERSION, OPTION_VERSION_DEFAULT);
         QList<Directory> directories = m_defaultDirs;
         writeCatalogDirectories(directories);
     }
+
+    // Stored names are NOT rewritten here on purpose: loading settings must not
+    // edit the file behind the user's back. An ini that holds absolute paths
+    // keeps them -- see the note in writeCatalogDirectories as well.
 
     // An extra plugin directory is just another entry in the resolved roots,
     // so everything that walks directory("plugins") picks it up.
@@ -170,7 +219,9 @@ void SettingsManager::load(const QMap<QString, QList<QString>>& roots,
 // stale user profile paths are fixed up first.
 // The list is only modified in memory, the caller decides when to persist it
 // and when to rebuild the catalog. Returns true when the list was modified.
-bool SettingsManager::mergeDefaultCatalogDirectories(QList<Directory>& directories) {
+bool SettingsManager::mergeDefaultCatalogDirectories(
+    QList<Directory>& directories,
+    const std::function<QString(const QString&)>& expand) {
 
     bool changed = fixCatalogUserPaths(directories);
 
@@ -183,18 +234,43 @@ bool SettingsManager::mergeDefaultCatalogDirectories(QList<Directory>& directori
     QList<Directory> rest = directories;
     QList<Directory> ordered;
 
+    // Both sides go through the platform's expansion before they are compared:
+    // a configured "%APPDATA%\...\Start Menu" is the same folder as an absolute
+    // "C:/Users/<user>/AppData/Roaming/...\Start Menu" only after expansion. The
+    // built-in entries may be spelled either way, depending on the platform.
+    const auto samePath = [&expand](const QString& a, const QString& b) {
+        return isSameDirectoryPath(comparableName(a, expand),
+                                   comparableName(b, expand));
+    };
+
     // Move the required directories to the front, keeping their own settings
+    static const QChar variableMarker('%');
+
     foreach(const Directory& req, required) {
         int found = -1;
         for (int i = 0; i < rest.count(); ++i) {
-            if (isSameDirectoryPath(rest[i].name, req.name)) {
+            if (samePath(rest[i].name, req.name)) {
                 found = i;
                 break;
             }
         }
 
         if (found >= 0) {
-            ordered.append(rest.takeAt(found));
+            Directory entry = rest.takeAt(found);
+
+            // Restoring is also where an account-independent spelling is
+            // (re)applied: an entry that names the same folder but spells it
+            // with the absolute path of this account gets the built-in spelling
+            // instead. The reverse never happens -- an entry that already uses
+            // a variable keeps it, even if the platform's default is absolute.
+            if (!entry.name.contains(variableMarker)
+                && req.name.contains(variableMarker)) {
+                qInfo("SettingsManager::mergeDefaultCatalogDirectories, %s -> %s",
+                      qPrintable(entry.name), qPrintable(req.name));
+                entry.name = req.name;
+            }
+
+            ordered.append(entry);
         }
         else {
             qInfo("SettingsManager::mergeDefaultCatalogDirectories, adding %s",
@@ -207,7 +283,7 @@ bool SettingsManager::mergeDefaultCatalogDirectories(QList<Directory>& directori
     foreach(const Directory& dir, rest) {
         bool duplicate = false;
         foreach(const Directory& req, required) {
-            if (isSameDirectoryPath(dir.name, req.name)) {
+            if (samePath(dir.name, req.name)) {
                 duplicate = true;
                 break;
             }
@@ -389,6 +465,11 @@ void SettingsManager::writeCatalogDirectories(QList<Directory>& directories) {
     if (g_settings.isNull()) {
         return;
     }
+
+    // As configured, as stored: the names go to the file untouched, so what the
+    // options dialog shows is what the file holds and what the user typed is
+    // what comes back. Writing "%APPDATA%\..." (which the catalog builder
+    // expands anyway) is the user's own decision, not something to impose here.
 
     g_settings->beginWriteArray("directories", directories.count());
     for (int i = 0; i < directories.count(); ++i) {
