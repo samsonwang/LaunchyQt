@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <shellapi.h>
 #include <shlobj.h>
 #include <tchar.h>
+#include <winreg.h>
 #endif
 
 #include <QDebug>
@@ -74,6 +75,119 @@ static void shellOpenFolder(const QString& folderPath) {
     // A failure here is silent otherwise: the folder just does not open.
     if (!ShellExecuteExW(&shellExecInfo)) {
         qWarning() << "Verby, failed to open folder:" << folderPath
+                   << ", error:" << (quint32)GetLastError();
+    }
+}
+
+// Return true when the default handler for folders is stock Windows Explorer.
+// Third-party file managers (xplorer2, Directory Opus, Files, ...) register
+// their own verb and make it the Folder progid's default verb (xplorer2 uses
+// open_x2); only Explorer understands the "/select" command line that
+// highlights the target, so the select path below is used only for Explorer.
+//
+// The resolution follows the shell's own rules: read the default verb from
+// Folder\shell, then its command from Folder\shell\<verb>\command, and check
+// the executable name.
+static bool defaultFolderHandlerIsExplorer() {
+    static const wchar_t* const kExplorerExe = L"explorer.exe";
+
+    // 1) Default verb of the Folder progid. On a stock Windows this is "open";
+    //    a file manager that replaces Explorer points it at its own verb.
+    wchar_t verb[256] = { 0 };
+    DWORD verbSize = sizeof(verb);
+    QString verbName;
+    if (RegGetValueW(HKEY_CLASSES_ROOT, L"Folder\\shell", NULL,
+                     RRF_RT_REG_SZ, NULL, verb, &verbSize) == ERROR_SUCCESS
+        && verb[0] != L'\0') {
+        verbName = QString::fromWCharArray(verb);
+    }
+    else {
+        // No default verb -> fall back to the conventional "open".
+        verbName = QStringLiteral("open");
+    }
+
+    // The verb value is a plain verb name for folder handlers, but strip a
+    // possible MUI "@module,-id" prefix just in case.
+    if (verbName.startsWith(QLatin1Char('@'))) {
+        const int comma = verbName.indexOf(QLatin1Char(','));
+        verbName = comma > 0 ? verbName.mid(comma + 1) : QString();
+    }
+    if (verbName.isEmpty()) {
+        return false;
+    }
+
+    // 2) The command for that verb. Check both registry views so a 32-bit
+    //    Launchy on 64-bit Windows still sees the native handler.
+    const QString subkey = QStringLiteral("Folder\\shell\\%1\\command")
+        .arg(verbName);
+
+    for (REGSAM view : { KEY_WOW64_64KEY, KEY_WOW64_32KEY }) {
+        wchar_t value[2048] = { 0 };
+        DWORD size = sizeof(value);
+        LONG result = RegGetValueW(HKEY_CLASSES_ROOT,
+                                   (LPCWSTR)subkey.utf16(), NULL,
+                                   RRF_RT_REG_SZ, NULL, value, &size);
+        if (result != ERROR_SUCCESS || value[0] == L'\0') {
+            continue;
+        }
+
+        // The command is typically quoted, e.g.
+        //   "%SystemRoot%\Explorer.exe" /idlist,...
+        // Pull the executable token out of the command line, then compare its
+        // filename case-insensitively.
+        const QString command = QString::fromWCharArray(value).trimmed();
+        QString exeToken = command;
+        if (exeToken.startsWith(QLatin1Char('"'))) {
+            const int close = exeToken.indexOf(QLatin1Char('"'), 1);
+            if (close > 0) {
+                exeToken = exeToken.mid(1, close - 1);
+            }
+        }
+        else {
+            const int space = exeToken.indexOf(QLatin1Char(' '));
+            if (space > 0) {
+                exeToken = exeToken.left(space);
+            }
+        }
+
+        const QString fileName = QFileInfo(exeToken).fileName();
+        if (fileName.compare(QString::fromWCharArray(kExplorerExe),
+                             Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Open the folder and, when the default handler is Explorer, also select
+// targetFile. For any third-party file manager there is no portable "select"
+// syntax, so the folder is just opened (no selection) instead of passing a
+// parameter it would misinterpret as a path.
+static void shellOpenFolderAndSelect(const QString& folderPath,
+                                     const QString& targetFile) {
+    if (!defaultFolderHandlerIsExplorer()) {
+        shellOpenFolder(folderPath);
+        return;
+    }
+
+    // Explorer's (undocumented but stable) "/select" form: it opens the
+    // parent and highlights the file. The path is always double-quoted so
+    // commas and spaces survive.
+    const QString parameter = QStringLiteral("/select,\"%1\"")
+        .arg(QDir::toNativeSeparators(targetFile));
+
+    SHELLEXECUTEINFOW shellExecInfo = { sizeof(shellExecInfo) };
+    shellExecInfo.fMask = SEE_MASK_FLAG_NO_UI;
+    shellExecInfo.hwnd = NULL;
+    shellExecInfo.lpVerb = L"open";
+    shellExecInfo.lpFile = L"explorer.exe";
+    shellExecInfo.lpParameters = (LPCWSTR)parameter.utf16();
+    shellExecInfo.lpDirectory = NULL;
+    shellExecInfo.nShow = SW_NORMAL;
+    shellExecInfo.hInstApp = NULL;
+
+    if (!ShellExecuteExW(&shellExecInfo)) {
+        qWarning() << "Verby, failed to open folder and select:" << targetFile
                    << ", error:" << (quint32)GetLastError();
     }
 }
@@ -255,7 +369,8 @@ int Verby::launchItem(QList<InputData>* inputData, CatItem* item) {
         }
 
 #ifdef Q_OS_WIN
-        shellOpenFolder(QDir::toNativeSeparators(info.absolutePath()));
+        shellOpenFolderAndSelect(QDir::toNativeSeparators(info.absolutePath()),
+                                 info.canonicalFilePath());
 #endif
     }
     else if (verb == "Open shortcut folder") {

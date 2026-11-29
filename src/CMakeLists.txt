@@ -990,6 +990,10 @@ target_link_libraries (Plugin.Verby
   PRIVATE Qt${QT_MAJOR_VERSION}::Widgets
   PRIVATE PluginInterface)
 
+if (WIN32)
+  target_link_libraries (Plugin.Verby PRIVATE advapi32 shell32)
+endif ()
+
 set_target_properties (Plugin.Verby PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Verby")
 
