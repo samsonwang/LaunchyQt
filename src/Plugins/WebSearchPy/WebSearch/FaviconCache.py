@@ -505,7 +505,8 @@ class FaviconCache:
     # icons already on disk stay, they are favicons whoever served them.
     def __forgetFailuresOnProxyChange(self):
         try:
-            key = launchyProxy().config().key()
+            config = launchyProxy().config()
+            key = config.key()
         except Exception as err:
             log.debug("FaviconCache::__forgetFailuresOnProxyChange, %s" % err)
             return
@@ -521,7 +522,9 @@ class FaviconCache:
             self.m_missing.clear()
 
         self.__saveState()
-        log.debug("FaviconCache::__forgetFailuresOnProxyChange, proxy changed to %r" % (key,))
+        # Log the config, not its key: the key carries the password, and
+        # ProxyConfig.__repr__ deliberately leaves it out.
+        log.debug("FaviconCache::__forgetFailuresOnProxyChange, proxy changed to %r" % (config,))
 
     # Called with m_lock held.
     def __recentlyFailedLocked(self, host):

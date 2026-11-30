@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 #======================================================================
 #
-# translator.py - 命令行翻译（谷歌，必应，百度，有道，词霸）
+# translator.py - 命令行翻译（谷歌，必应，有道，词霸）
 #
 # Created by skywind on 2019/06/14
 # Version: 1.0.2, Last Modified: 2019/06/18 18:40
@@ -238,18 +238,6 @@ class BasicTranslator(object):
         if tl.lower() in langmap:
             tl = langmap[tl.lower()]
         return sl, tl
-
-    def md5sum (self, text):
-        import hashlib
-        m = hashlib.md5()
-        if sys.version_info[0] < 3:
-            if isinstance(text, unicode):
-                text = text.encode('utf-8')
-        else:
-            if isinstance(text, str):
-                text = text.encode('utf-8')
-        m.update(text)
-        return m.hexdigest()
 
 
 #----------------------------------------------------------------------
@@ -528,72 +516,6 @@ class BingDict (BasicTranslator):
 
 
 #----------------------------------------------------------------------
-# Baidu Translator
-#----------------------------------------------------------------------
-class BaiduTranslator (BasicTranslator):
-
-    def __init__ (self, **argv):
-        super(BaiduTranslator, self).__init__('baidu', **argv)
-        if 'apikey' not in self._config:
-            sys.stderr.write('error: missing apikey in [baidu] section\n')
-            sys.exit()
-        if 'secret' not in self._config:
-            sys.stderr.write('error: missing secret in [baidu] section\n')
-            sys.exit()
-        self.apikey = self._config['apikey']
-        self.secret = self._config['secret']
-        langmap = {
-                'zh-cn': 'zh',
-                'zh-chs': 'zh',
-                'zh-cht': 'cht',
-                'en-us': 'en',
-                'en-gb': 'en',
-                'ja': 'jp',
-            }
-        self.langmap = langmap
-
-    def convert_lang (self, lang):
-        t = lang.lower()
-        if t in self.langmap:
-            return self.langmap[t]
-        return lang
-
-    def translate (self, sl, tl, text):
-        sl, tl = self.guess_language(sl, tl, text)
-        req = {}
-        req['q'] = text
-        req['from'] = self.convert_lang(sl)
-        req['to'] = self.convert_lang(tl)
-        req['appid'] = self.apikey
-        req['salt'] = str(int(time.time() * 1000) + random.randint(0, 10))
-        req['sign'] = self.sign(text, req['salt'])
-        url = "https://fanyi-api.baidu.com/api/trans/vip/translate"
-        r = self.http_post(url, req)
-        resp = r.json()
-        res = {}
-        res['text'] = text
-        res['sl'] = sl
-        res['tl'] = tl
-        res['info'] = resp
-        res['translation'] = self.render(resp)
-        res['html'] = None
-        res['xterm'] = None
-        return res
-
-    def sign (self, text, salt):
-        t = self.apikey + text + salt + self.secret
-        return self.md5sum(t)
-
-    def render (self, resp):
-        output = ''
-        result = resp['trans_result']
-        for item in result:
-            output += '' + item['src'] + '\n'
-            output += ' * ' + item['dst'] + '\n'
-        return output
-
-
-#----------------------------------------------------------------------
 # 词霸
 #----------------------------------------------------------------------
 class CibaTranslator (BasicTranslator):
@@ -658,7 +580,6 @@ def getopt (argv):
 ENGINES = {
         'google': GoogleTranslator,
         'azure': AzureTranslator,
-        'baidu': BaiduTranslator,
         'youdao': YoudaoTranslator,
         'bing': BingDict,
         'ciba': CibaTranslator,
@@ -740,13 +661,6 @@ if __name__ == '__main__':
         # print(r['info'])
         # print()
         print(r['translation'])
-    def test5():
-        t = BaiduTranslator()
-        r = t.translate('', '', '吃饭了没有?')
-        import pprint
-        pprint.pprint(r)
-        print(r['translation'])
-        return 0
     def test6():
         t = CibaTranslator()
         r = t.translate('', '', '吃饭没有？')
