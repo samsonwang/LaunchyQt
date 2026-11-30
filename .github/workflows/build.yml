@@ -1310,15 +1310,18 @@ jobs:
       #     qtlibs/), plugins/, python/ (stdlib zip + extension modules + pruned
       #     PySide2), skins/, utilities/ and the app translations -- i.e. a tree
       #     that runs stand-alone, minus the symbols.
-      #     compression-level 0: the payload is already a -mx=9 LZMA2 archive,
-      #     so letting upload-artifact deflate it again only costs runner time.
+      #     NOTE: upload-artifact always re-wraps its input in a ZIP container
+      #     (the downloadable artifact is a .zip holding this .7z; that cannot
+      #     be turned off). compression-level only tunes the ZIP's deflate
+      #     strength -- 9 = best ratio, matching the -mx=9 the 7z was made with,
+      #     even though deflating already-LZMA2 data buys little extra.
       # ------------------------------------------------------------------
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Launchy-v${{ steps.package.outputs.version }}-win-x64
           path: ${{ steps.package.outputs.app_archive }}
-          compression-level: 0
+          compression-level: 9
           if-no-files-found: error
 
       # ------------------------------------------------------------------
@@ -1331,5 +1334,5 @@ jobs:
         with:
           name: Launchy-v${{ steps.package.outputs.version }}-win-x64-pdb
           path: ${{ steps.package.outputs.pdb_archive }}
-          compression-level: 0
+          compression-level: 9
           if-no-files-found: error

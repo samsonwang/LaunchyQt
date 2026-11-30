@@ -15,7 +15,7 @@ in two ways:
 ## 0. The built-in daily rebuild (start here)
 
 1. Options → **System**.
-2. Tick **Also rebuild catalog daily at** and pick a time, e.g. `04:00`.
+2. Tick **Rebuild catalog daily at** and pick a time, e.g. `04:00`.
 3. OK. It takes effect immediately, no restart.
 
 It rebuilds **once, on that minute** (a check runs every minute, and a tick that arrives a

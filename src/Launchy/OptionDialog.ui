@@ -1872,15 +1872,21 @@ p, li { white-space: pre-wrap; }
             <item>
              <widget class="QSpinBox" name="genRebuildMinutes">
               <property name="sizePolicy">
-               <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+               <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
                 <horstretch>0</horstretch>
                 <verstretch>0</verstretch>
                </sizepolicy>
               </property>
               <property name="minimumSize">
                <size>
-                <width>100</width>
+                <width>70</width>
                 <height>22</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>100</width>
+                <height>16777215</height>
                </size>
               </property>
               <property name="contextMenuPolicy">
@@ -1919,22 +1925,28 @@ p, li { white-space: pre-wrap; }
                <string>Rebuilds once a day, at the first moment the computer has been idle for ten minutes after this time. If Launchy is not running then, the next start catches up.</string>
               </property>
               <property name="text">
-               <string>Also rebuild catalog daily at</string>
+               <string>Rebuild catalog daily at</string>
               </property>
              </widget>
             </item>
             <item>
              <widget class="QTimeEdit" name="timeEditScheduledRebuild">
               <property name="sizePolicy">
-               <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+               <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
                 <horstretch>0</horstretch>
                 <verstretch>0</verstretch>
                </sizepolicy>
               </property>
               <property name="minimumSize">
                <size>
-                <width>90</width>
+                <width>70</width>
                 <height>22</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>100</width>
+                <height>16777215</height>
                </size>
               </property>
               <property name="displayFormat">
@@ -1972,7 +1984,7 @@ p, li { white-space: pre-wrap; }
                <string>Store settings next to the executable instead of the user profile</string>
               </property>
               <property name="text">
-               <string>Portable mode (USB stick)</string>
+               <string>Portable mode</string>
               </property>
              </widget>
             </item>
