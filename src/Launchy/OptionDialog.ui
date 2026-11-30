@@ -1922,7 +1922,9 @@ p, li { white-space: pre-wrap; }
             <item>
              <widget class="QCheckBox" name="checkBoxScheduledRebuild">
               <property name="toolTip">
-               <string>Rebuilds once a day, at the first moment the computer has been idle for ten minutes after this time. If Launchy is not running then, the next start catches up.</string>
+               <string>Rebuilds once a day, at the first moment the computer has been idle
+for ten minutes after this time.
+If Launchy is not running then, the next start catches up.</string>
               </property>
               <property name="text">
                <string>Rebuild catalog daily at</string>
