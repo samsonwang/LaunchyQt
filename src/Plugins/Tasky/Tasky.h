@@ -27,6 +27,16 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "PluginInterface/InputData.h"
 #include "PluginInterface/CatalogItem.h"
 
+class TaskyWidget;
+
+// QSettings keys for this plugin's options. Declared here so the options page
+// (TaskyWidget.cpp) and the result builder (Tasky.cpp) cannot drift apart; the
+// values are defined in Tasky.cpp.
+namespace TaskyOption {
+extern const char* const MAX_RESULTS;
+extern const char* const MATCH_PROCESS_NAME;
+} // namespace TaskyOption
+
 class Tasky : public QObject, public launchy::PluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID PLUGININTERFACE_IID)
@@ -37,11 +47,12 @@ public:
 
     virtual int msg(int msgId, void* wParam, void* lParam);
 
-    QString getIconFromHWND(HWND hWnd);
+    QString getIconFromHWND(HWND hWnd, const QString& exeBaseName);
 
 private:
     void getName(QString* name);
     void init();
+    void readSettings();
     void setPath(const QString* path);
     void getLabels(QList<launchy::InputData>* inputList);
     void getResults(QList<launchy::InputData>* inputList, QList<launchy::CatItem>* result);
@@ -52,11 +63,14 @@ private:
     QString getIcon() const;
 
     void initIconCache();
-    QString iconCachePath(HWND hWnd) const;
+    QString iconCachePath(HWND hWnd, const QString& exeBaseName) const;
 
 private:
     QString m_libPath;
     QString m_iconCacheDir;
+    TaskyWidget* m_gui;
+    int m_maxResults;
+    bool m_matchProcessName;
 
     const QString LABEL_TASKY;
 };

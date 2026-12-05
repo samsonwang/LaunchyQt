@@ -38,9 +38,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "PluginInterface/PluginMsg.h"
 #include "PluginInterface/PluginLabels.h"
 
-#include "gui.h"
+#include "VerbyWidget.h"
 
 using namespace launchy;
+
+namespace VerbyOption {
+const char* const DIR_PROPERTIES = "Verby/DirectoryProperties/Enabled";
+const char* const RUN_AS_ADMIN = "Verby/RunAsAdmin/Enabled";
+const char* const OPEN_CONTAINING_FOLDER = "Verby/OpenContainingFolder/Enabled";
+const char* const OPEN_SHORTCUT_FOLDER = "Verby/OpenShortcutFolder/Enabled";
+const char* const COPY_PATH = "Verby/CopyPathToClipboard/Enabled";
+const char* const FILE_PROPERTIES = "Verby/FileProperties/Enabled";
+} // namespace VerbyOption
 
 // Owners that identify Launchy's own file and directory items: the indexed
 // catalog never sets a plugin name at all, and the browse-as-you-type results
@@ -269,7 +278,11 @@ bool Verby::isMatch(const QString& text1, const QString& text2) {
 }
 
 void Verby::addCatItem(QString text, QList<CatItem>* results,
-                       QString fullName, QString shortName, QString iconName) {
+                       QString fullName, QString shortName, QString iconName,
+                       const char* enabledKey) {
+    if (!launchy::g_settings->value(QString::fromLatin1(enabledKey), true).toBool()) {
+        return;
+    }
     if (text.isEmpty() || isMatch(shortName, text)) {
         CatItem item(fullName, shortName, m_pluginName, m_libPath + "/" + iconName);
         item.usage = launchy::g_settings->value("Verby/" + shortName.replace(" ", ""), 0).toInt();
@@ -290,25 +303,25 @@ void Verby::getResults(QList<InputData>* inputData, QList<CatItem>* results) {
     QString text = inputData->at(1).getText();
 
     if (inputData->first().hasLabel(LABEL_DIR)) {
-        addCatItem(text, results, "Properties", "Directory properties", "verby_properties.png");
+        addCatItem(text, results, "Properties", "Directory properties", "verby_properties.png", VerbyOption::DIR_PROPERTIES);
     }
     else if (inputData->first().hasLabel(LABEL_EXEC)) {
-        addCatItem(text, results, "Run as", "Run as admin", "verby_run.png");
-        addCatItem(text, results, "Open containing folder", "Open containing folder", "verby_opencontainer.png");
-        addCatItem(text, results, "Copy path", "Copy path to clipboard", "verby_copy.png");
-        addCatItem(text, results, "Properties", "File properties", "verby_properties.png");
+        addCatItem(text, results, "Run as", "Run as admin", "verby_run.png", VerbyOption::RUN_AS_ADMIN);
+        addCatItem(text, results, "Open containing folder", "Open containing folder", "verby_opencontainer.png", VerbyOption::OPEN_CONTAINING_FOLDER);
+        addCatItem(text, results, "Copy path", "Copy path to clipboard", "verby_copy.png", VerbyOption::COPY_PATH);
+        addCatItem(text, results, "Properties", "File properties", "verby_properties.png", VerbyOption::FILE_PROPERTIES);
     }
     else if (inputData->first().hasLabel(LABEL_FILE)) {
-        addCatItem(text, results, "Open containing folder", "Open containing folder", "verby_opencontainer.png");
-        addCatItem(text, results, "Copy path", "Copy path to clipboard", "verby_copy.png");
-        addCatItem(text, results, "Properties", "File properties", "verby_properties.png");
+        addCatItem(text, results, "Open containing folder", "Open containing folder", "verby_opencontainer.png", VerbyOption::OPEN_CONTAINING_FOLDER);
+        addCatItem(text, results, "Copy path", "Copy path to clipboard", "verby_copy.png", VerbyOption::COPY_PATH);
+        addCatItem(text, results, "Properties", "File properties", "verby_properties.png", VerbyOption::FILE_PROPERTIES);
     }
     else if (inputData->first().hasLabel(LABEL_LINK)) {
-        addCatItem(text, results, "Run as", "Run as admin", "verby_run.png");
-        addCatItem(text, results, "Open containing folder", "Open containing folder", "verby_opencontainer.png");
-        addCatItem(text, results, "Open shortcut folder", "Open shortcut folder", "verby_opencontainer.png");
-        addCatItem(text, results, "Copy path", "Copy path to clipboard", "verby_copy.png");
-        addCatItem(text, results, "Properties", "File properties", "verby_properties.png");
+        addCatItem(text, results, "Run as", "Run as admin", "verby_run.png", VerbyOption::RUN_AS_ADMIN);
+        addCatItem(text, results, "Open containing folder", "Open containing folder", "verby_opencontainer.png", VerbyOption::OPEN_CONTAINING_FOLDER);
+        addCatItem(text, results, "Open shortcut folder", "Open shortcut folder", "verby_opencontainer.png", VerbyOption::OPEN_SHORTCUT_FOLDER);
+        addCatItem(text, results, "Copy path", "Copy path to clipboard", "verby_copy.png", VerbyOption::COPY_PATH);
+        addCatItem(text, results, "Properties", "File properties", "verby_properties.png", VerbyOption::FILE_PROPERTIES);
     }
     else {
         return;
@@ -419,7 +432,7 @@ int Verby::launchItem(QList<InputData>* inputData, CatItem* item) {
 void Verby::doDialog(QWidget* parent, QWidget** newDlg) {
     if (m_gui == nullptr) {
         qDebug() << "Verby::doDialog, create gui";
-        m_gui = new Gui(parent);
+        m_gui = new VerbyWidget(parent);
         *newDlg = m_gui;
     }
 }

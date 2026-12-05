@@ -23,6 +23,7 @@ class Ui_WebSearchWidget(object):
         sizePolicy.setHeightForWidth(self.entriesTable.sizePolicy().hasHeightForWidth())
         self.entriesTable.setSizePolicy(sizePolicy)
         self.entriesTable.setObjectName("entriesTable")
+        self.entriesTable.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.entriesTable.setColumnCount(3)
         self.entriesTable.setRowCount(0)
         item = QtWidgets.QTableWidgetItem()

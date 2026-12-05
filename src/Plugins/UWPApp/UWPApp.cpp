@@ -35,6 +35,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "PluginInterface/PluginMsg.h"
 
+#include "UWPAppWidget.h"
+
 DEFINE_GUID(BHID_EnumItems, 0x94f60519, 0x2850, 0x4924, 0xaa, 0x5a, 0xd1, 0x5e, 0x84, 0x86, 0x80, 0x39);
 DEFINE_GUID(BHID_PropertyStore, 0x0384e1a4, 0x1523, 0x439c, 0xa4, 0xc8, 0xab, 0x91, 0x10, 0x52, 0xf5, 0x86);
 
@@ -616,7 +618,8 @@ QString extractShellIcon(IShellItem* shellItem, const QString& aumid) {
 
 }   // namespace
 
-UWPApp::UWPApp() {
+UWPApp::UWPApp()
+    : m_gui(nullptr) {
 
 }
 
@@ -658,13 +661,11 @@ int UWPApp::msg(int msgId, void* wParam, void* lParam) {
         break;
 
     case MSG_DO_DIALOG:
-        // No options page yet: doDialog() below is an empty stub, so it leaves
-        // the caller's QWidget* at nullptr and Launchy shows an empty box.
-        // doDialog((QWidget*)wParam, (QWidget**)lParam);
+        doDialog((QWidget*)wParam, (QWidget**)lParam);
         break;
 
     case MSG_END_DIALOG:
-        // endDialog((bool)wParam);
+        endDialog(wParam != 0);
         break;
 
     default:
@@ -913,9 +914,19 @@ void UWPApp::launchItem(QList<launchy::InputData>* inputData, launchy::CatItem* 
 }
 
 void UWPApp::doDialog(QWidget* parent, QWidget** dialog) {
-
+    if (m_gui == nullptr) {
+        m_gui = new Gui(parent);
+        *dialog = m_gui;
+    }
 }
 
 void UWPApp::endDialog(bool accept) {
-
+    // The widget is owned by its parent (the option dialog's plugin box); the
+    // parent deletes it when the page is torn down. UWPApp holds only a
+    // non-owning pointer, so it must not delete or close the widget here.
+    if (accept && m_gui != nullptr) {
+        m_gui->writeOptions();
+        init();
+    }
+    m_gui = nullptr;
 }

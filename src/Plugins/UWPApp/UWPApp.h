@@ -26,6 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "PluginInterface/CatalogItem.h"
 #include "PluginInterface/InputData.h"
 
+class Gui;
+
 class UWPApp : public QObject, public launchy::PluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID PLUGININTERFACE_IID)
@@ -54,4 +56,7 @@ private:
     void doDialog(QWidget* parent, QWidget** dialog);
 
     void endDialog(bool accept);
+
+private:
+    Gui* m_gui;
 };

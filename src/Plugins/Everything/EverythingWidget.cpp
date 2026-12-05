@@ -16,7 +16,7 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
-#include "gui.h"
+#include "EverythingWidget.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -37,7 +37,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 using namespace launchy;
 
-Gui::Gui(const QString& statusText, QWidget* parent)
+EverythingWidget::EverythingWidget(const QString& statusText, QWidget* parent)
     : QWidget(parent),
       m_status(nullptr),
       m_maxResults(nullptr),
@@ -47,7 +47,9 @@ Gui::Gui(const QString& statusText, QWidget* parent)
       m_matchPath(nullptr),
       m_includeFolders(nullptr),
       m_queryAfterTab(nullptr),
-      m_dllPath(nullptr) {
+      m_dllPath(nullptr),
+      m_exePath(nullptr),
+      m_autoStart(nullptr) {
     setWindowTitle(tr("Everything"));
 
     QVBoxLayout* layout = new QVBoxLayout(this);
@@ -117,11 +119,31 @@ Gui::Gui(const QString& statusText, QWidget* parent)
     m_dllPath->setToolTip(tr("Empty means: search the plugin folder, Launchy's folder, "
                              "Everything's own folder and the registry."));
     QPushButton* browse = new QPushButton(tr("Browse..."), this);
-    connect(browse, &QPushButton::clicked, this, &Gui::browseDll);
+    connect(browse, &QPushButton::clicked, this, &EverythingWidget::browseDll);
     dllRow->addWidget(dllLabel);
     dllRow->addWidget(m_dllPath, 1);
     dllRow->addWidget(browse);
     layout->addLayout(dllRow);
+
+    m_autoStart = new QCheckBox(tr("Start Everything automatically when needed"), this);
+    m_autoStart->setChecked(g_settings->value(EverythingOption::AUTO_START, false).toBool());
+    m_autoStart->setToolTip(tr("Launch everything.exe in the background when the plugin is "
+                               "about to query and the client is not running."));
+    layout->addWidget(m_autoStart);
+
+    QHBoxLayout* exeRow = new QHBoxLayout();
+    QLabel* exeLabel = new QLabel(tr("everything.exe:"), this);
+    m_exePath = new QLineEdit(g_settings->value(EverythingOption::EXE_PATH).toString(), this);
+    m_exePath->setPlaceholderText(tr("auto-detect"));
+    m_exePath->setToolTip(tr("The Everything client is started in the background when the "
+                             "plugin needs it. Empty means: find it on PATH or in "
+                             "Everything's own folder."));
+    QPushButton* browseExe = new QPushButton(tr("Browse..."), this);
+    connect(browseExe, &QPushButton::clicked, this, &EverythingWidget::browseExe);
+    exeRow->addWidget(exeLabel);
+    exeRow->addWidget(m_exePath, 1);
+    exeRow->addWidget(browseExe);
+    layout->addLayout(exeRow);
 
     QLabel* hint = new QLabel(
         tr("Everything64.dll ships with the Everything SDK (voidtools.com/Everything-SDK.zip), "
@@ -133,10 +155,10 @@ Gui::Gui(const QString& statusText, QWidget* parent)
     layout->addStretch(1);
 }
 
-Gui::~Gui() {
+EverythingWidget::~EverythingWidget() {
 }
 
-void Gui::browseDll() {
+void EverythingWidget::browseDll() {
     const QString current = m_dllPath->text().trimmed();
     const QString startDir = current.isEmpty()
         ? QDir::homePath()
@@ -150,7 +172,21 @@ void Gui::browseDll() {
     }
 }
 
-void Gui::writeOptions() {
+void EverythingWidget::browseExe() {
+    const QString current = m_exePath->text().trimmed();
+    const QString startDir = current.isEmpty()
+        ? QDir::homePath()
+        : QFileInfo(current).absolutePath();
+
+    const QString file = QFileDialog::getOpenFileName(
+        this, tr("Select everything.exe"), startDir,
+        tr("Everything (everything.exe);;All files (*.*)"));
+    if (!file.isEmpty()) {
+        m_exePath->setText(QDir::toNativeSeparators(file));
+    }
+}
+
+void EverythingWidget::writeOptions() {
     g_settings->setValue(EverythingOption::MAX_RESULTS, m_maxResults->value());
     g_settings->setValue(EverythingOption::MIN_QUERY_LENGTH, m_minQueryLength->value());
     g_settings->setValue(EverythingOption::SORT_MODE, m_sort->currentIndex());
@@ -159,4 +195,6 @@ void Gui::writeOptions() {
     g_settings->setValue(EverythingOption::INCLUDE_FOLDERS, m_includeFolders->isChecked());
     g_settings->setValue(EverythingOption::QUERY_AFTER_TAB, m_queryAfterTab->isChecked());
     g_settings->setValue(EverythingOption::DLL_PATH, m_dllPath->text().trimmed());
+    g_settings->setValue(EverythingOption::EXE_PATH, m_exePath->text().trimmed());
+    g_settings->setValue(EverythingOption::AUTO_START, m_autoStart->isChecked());
 }

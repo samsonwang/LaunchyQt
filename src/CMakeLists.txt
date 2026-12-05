@@ -351,6 +351,13 @@ target_link_libraries (Launchy
   PluginInterface LaunchyCore LaunchyPlatform PluginPy
   SingleApplication QHotKey
   Qt${QT_MAJOR_VERSION}::Widgets Qt${QT_MAJOR_VERSION}::Network Qt${QT_MAJOR_VERSION}::WinExtras)
+
+# qtmain.lib (linked by Qt5::WinMain) is a prebuilt object without a shipped
+# qtmain.pdb, and /DEBUG makes the linker look for it (LNK4099). The PDB only
+# exists if Qt is rebuilt from source, so silence the warning by number.
+if (MSVC)
+  target_link_options (Launchy PRIVATE /IGNORE:4099)
+endif ()
 else ()
 target_link_libraries (Launchy
   PluginInterface LaunchyCore LaunchyPlatform PluginPy
@@ -872,10 +879,13 @@ set_target_properties(Plugin.Tasky PROPERTIES
 
 set (SOURCES_TASKY
   ${SRC_DIR}/Plugins/Tasky/Tasky.h
-  ${SRC_DIR}/Plugins/Tasky/Tasky.cpp)
+  ${SRC_DIR}/Plugins/Tasky/Tasky.cpp
+  ${SRC_DIR}/Plugins/Tasky/TaskyWidget.h
+  ${SRC_DIR}/Plugins/Tasky/TaskyWidget.cpp)
 
-# qt source files (none yet)
-set (SOURCES_QT_TASKY)
+# qt source files
+set (SOURCES_QT_TASKY
+  ${SRC_DIR}/Plugins/Tasky/TaskyWidget.ui)
 source_group ("Qt Files" FILES ${SOURCES_QT_TASKY})
 list (APPEND SOURCES_TASKY ${SOURCES_QT_TASKY})
 
@@ -908,12 +918,9 @@ set_target_properties(Plugin.UWPApp PROPERTIES
 
 set (SOURCES_UWPAPP
   ${SRC_DIR}/Plugins/UWPApp/UWPApp.h
-  ${SRC_DIR}/Plugins/UWPApp/UWPApp.cpp)
-
-# qt source files (none yet)
-set (SOURCES_QT_UWPAPP)
-source_group ("Qt Files" FILES ${SOURCES_QT_UWPAPP})
-list (APPEND SOURCES_UWPAPP ${SOURCES_QT_UWPAPP})
+  ${SRC_DIR}/Plugins/UWPApp/UWPApp.cpp
+  ${SRC_DIR}/Plugins/UWPApp/UWPAppWidget.h
+  ${SRC_DIR}/Plugins/UWPApp/UWPAppWidget.cpp)
 
 target_sources (Plugin.UWPApp
   PRIVATE ${SOURCES_UWPAPP})
@@ -949,8 +956,8 @@ set (SOURCES_EVERYTHING
   ${SRC_DIR}/Plugins/Everything/EverythingApi.cpp
   ${SRC_DIR}/Plugins/Everything/EverythingQuery.h
   ${SRC_DIR}/Plugins/Everything/EverythingQuery.cpp
-  ${SRC_DIR}/Plugins/Everything/gui.h
-  ${SRC_DIR}/Plugins/Everything/gui.cpp)
+  ${SRC_DIR}/Plugins/Everything/EverythingWidget.h
+  ${SRC_DIR}/Plugins/Everything/EverythingWidget.cpp)
 
 target_sources (Plugin.Everything
   PRIVATE ${SOURCES_EVERYTHING})
@@ -973,12 +980,12 @@ set_target_properties(Plugin.Verby PROPERTIES
 set (SOURCES_VERBY
   ${SRC_DIR}/Plugins/Verby/Verby.h
   ${SRC_DIR}/Plugins/Verby/Verby.cpp
-  ${SRC_DIR}/Plugins/Verby/gui.h
-  ${SRC_DIR}/Plugins/Verby/gui.cpp)
+  ${SRC_DIR}/Plugins/Verby/VerbyWidget.h
+  ${SRC_DIR}/Plugins/Verby/VerbyWidget.cpp)
 
 # qt source files
 set (SOURCES_QT_VERBY
-  ${SRC_DIR}/Plugins/Verby/dlg.ui)
+  ${SRC_DIR}/Plugins/Verby/VerbyWidget.ui)
 source_group ("Qt Files" FILES ${SOURCES_QT_VERBY})
 list (APPEND SOURCES_VERBY ${SOURCES_QT_VERBY})
 

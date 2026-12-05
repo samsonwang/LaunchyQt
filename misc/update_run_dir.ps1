@@ -302,13 +302,27 @@ function Invoke-ScriptElevated {
 ##################################################
 # Terminate all Launchy processes
 ##################################################
+function Get-RunningLaunchyProcesses {
+    # A terminated process whose process object is still held open by someone
+    # else (host console, debugger, job object...) stays visible in Get-Process
+    # with zero threads and zero handles. It is already dead and locks nothing,
+    # so it must not be mistaken for a running instance.
+    return @(Get-Process -Name 'Launchy' -ErrorAction SilentlyContinue | Where-Object {
+        try {
+            -not $_.HasExited
+        } catch {
+            $true # the state is unreadable, be conservative and treat it as alive
+        }
+    })
+}
+
 function Stop-LaunchyProcesses {
     param (
         [int] $TimeoutSeconds = 15,
         [switch] $PreviewOnly
     )
 
-    $processes = @(Get-Process -Name 'Launchy' -ErrorAction SilentlyContinue)
+    $processes = @(Get-RunningLaunchyProcesses)
     if ($processes.Count -eq 0) {
         Write-Skip 'No running Launchy process found'
         return
@@ -344,14 +358,14 @@ function Stop-LaunchyProcesses {
     # Wait until the processes are fully gone so that the files are not locked during the copy
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        if (@(Get-Process -Name 'Launchy' -ErrorAction SilentlyContinue).Count -eq 0) {
+        if (@(Get-RunningLaunchyProcesses).Count -eq 0) {
             Write-Ok 'All Launchy processes have exited'
             return
         }
         Start-Sleep -Milliseconds 250
     }
 
-    $survivors = @(Get-Process -Name 'Launchy' -ErrorAction SilentlyContinue)
+    $survivors = @(Get-RunningLaunchyProcesses)
     $survivorIds = ($survivors | ForEach-Object { $_.Id }) -join ', '
     throw ('Launchy processes are still alive after {0} seconds (PID: {1}), terminate them manually and retry' -f $TimeoutSeconds, $survivorIds)
 }

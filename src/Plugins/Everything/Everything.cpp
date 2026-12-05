@@ -24,19 +24,21 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "PluginInterface/PluginMsg.h"
 #include "PluginInterface/Runtime.h"
 
-#include "gui.h"
+#include "EverythingWidget.h"
 
 namespace launchy {
 
 namespace EverythingOption {
-const char* const MAX_RESULTS = "everything/maxResults";
-const char* const MIN_QUERY_LENGTH = "everything/minQueryLength";
-const char* const SORT_MODE = "everything/sortMode";
-const char* const MATCH_PATH = "everything/matchPath";
-const char* const INCLUDE_FOLDERS = "everything/includeFolders";
-const char* const QUERY_AFTER_TAB = "everything/queryAfterTab";
-const char* const USAGE = "everything/usage";
-const char* const DLL_PATH = "everything/dllPath";
+const char* const MAX_RESULTS = "Everything/MaxResults";
+const char* const MIN_QUERY_LENGTH = "Everything/MinQueryLength";
+const char* const SORT_MODE = "Everything/SortMode";
+const char* const MATCH_PATH = "Everything/MatchPath";
+const char* const INCLUDE_FOLDERS = "Everything/IncludeFolders";
+const char* const QUERY_AFTER_TAB = "Everything/QueryAfterTab";
+const char* const USAGE = "Everything/Usage";
+const char* const DLL_PATH = "Everything/DllPath";
+const char* const EXE_PATH = "Everything/ExePath";
+const char* const AUTO_START = "Everything/AutoStart";
 } // namespace EverythingOption
 
 namespace {
@@ -47,11 +49,16 @@ const qint64 SLOW_QUERY_MS = 250;
 const int SLOW_QUERY_LIMIT = 3;
 const int CACHE_LIMIT = 32;
 
+// Re-probe "is Everything running" at most this often while the client is
+// still coming up; launching it takes a moment before it answers IPC.
+const qint64 AUTO_START_COOLDOWN_MS = 5000;
+
 } // namespace
 
 Everything::Everything()
     : m_pluginName(QStringLiteral("Everything")),
       m_gui(nullptr),
+      m_autoStart(false),
       m_slowQueries(0) {
 }
 
@@ -70,6 +77,7 @@ void Everything::readSettings() {
     m_settings.includeFolders = g_settings->value(EverythingOption::INCLUDE_FOLDERS, true).toBool();
     m_settings.queryAfterTab = g_settings->value(EverythingOption::QUERY_AFTER_TAB, false).toBool();
     m_settings.usage = qBound(0, g_settings->value(EverythingOption::USAGE, 0).toInt(), 50000);
+    m_autoStart = g_settings->value(EverythingOption::AUTO_START, false).toBool();
 }
 
 void Everything::init() {
@@ -77,6 +85,7 @@ void Everything::init() {
     m_cache.clear();
     m_cacheOrder.clear();
     m_slowQueries = 0;
+    m_autoStartCooldown = QElapsedTimer();
 
     const QString configured = g_settings->value(EverythingOption::DLL_PATH).toString();
     if (!m_api.load(configured)) {
@@ -86,10 +95,40 @@ void Everything::init() {
         return;
     }
 
+    m_exePath = m_api.findEverythingExe(
+        g_settings->value(EverythingOption::EXE_PATH).toString());
+
     QString error;
     if (!m_api.isEverythingRunning(&error)) {
         qWarning() << "Everything::init, Everything does not answer:" << error;
+        // Start the client right away so it is up by the time the first query
+        // is typed, instead of paying the start-up cost on that keystroke.
+        ensureEverythingRunning();
     }
+}
+
+void Everything::ensureEverythingRunning() {
+    if (!m_autoStart || m_exePath.isEmpty()) {
+        return;
+    }
+
+    // The probe is a real IPC query; do not pay for it on every keystroke, and
+    // give a freshly launched client a moment to answer before trying again.
+    if (m_autoStartCooldown.isValid()
+        && m_autoStartCooldown.elapsed() < AUTO_START_COOLDOWN_MS) {
+        return;
+    }
+    m_autoStartCooldown.start();
+
+    QString error;
+    if (m_api.isEverythingRunning(&error)) {
+        return;
+    }
+
+    // -startup: Everything runs in the background (tray) and answers IPC, which
+    // is exactly what the plugin needs -- no search window popping up.
+    qInfo() << "Everything::ensureEverythingRunning, launching" << m_exePath;
+    runProgram(m_exePath, QStringLiteral("-startup"));
 }
 
 QString Everything::statusText() {
@@ -163,6 +202,10 @@ void Everything::getResults(QList<InputData>* inputData, QList<CatItem>* results
         return;
     }
 
+    // The plugin is about to ask the client for results; make sure the client
+    // is up before the query that would otherwise come back empty.
+    ensureEverythingRunning();
+
     QElapsedTimer timer;
     timer.start();
 
@@ -209,7 +252,7 @@ void Everything::launchItem(QList<InputData>* inputData, CatItem* item) {
 
 void Everything::doDialog(QWidget* parent, QWidget** newDlg) {
     if (m_gui == nullptr) {
-        m_gui = new Gui(statusText(), parent);
+        m_gui = new EverythingWidget(statusText(), parent);
         *newDlg = m_gui;
     }
 }

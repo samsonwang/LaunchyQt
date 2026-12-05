@@ -44,6 +44,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #endif
 
+#include <algorithm>
+
 #include <QtGui>
 #include <QUrl>
 #include <QDirIterator>
@@ -56,12 +58,23 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "PluginInterface/Runtime.h"
 #include "PluginInterface/PluginMsg.h"
 
+#include "TaskyWidget.h"
+
 #define PLUGIN_NAME "Tasky"
 
 using namespace launchy;
 
+namespace TaskyOption {
+const char* const MAX_RESULTS = "Tasky/MaxResults";
+const char* const MATCH_PROCESS_NAME = "Tasky/MatchProcessName";
+} // namespace TaskyOption
+
 static QList<QString> g_windowTitles;
 static QList<QString> g_iconPaths;
+// The executable base name behind each window, filled in lockstep with the
+// titles above so a result can be matched by its program ("notepad") as well
+// as by its title. Empty when the process could not be opened.
+static QList<QString> g_windowExeNames;
 // The window handles behind the titles above, filled in lockstep by the same
 // enumeration: the launch must activate one of the windows the results
 // offered, not the first window a fresh lookup happens to find.
@@ -181,8 +194,17 @@ static BOOL CALLBACK enumWindowsProc(HWND hWnd, LPARAM lParam) {
         return TRUE; // No Title, or the window is hung
     }
 
+    // Resolve the executable name once and reuse it for both the match below
+    // and the icon cache key, so the process is opened only once per window.
+    QString exePath;
+    QString exeBaseName;
+    if (getExePathOfWindow(hWnd, &exePath)) {
+        exeBaseName = QFileInfo(exePath).completeBaseName();
+    }
+
     g_windowTitles.push_back(title);
-    g_iconPaths.push_back(pPlugin->getIconFromHWND(hWnd));
+    g_windowExeNames.push_back(exeBaseName);
+    g_iconPaths.push_back(pPlugin->getIconFromHWND(hWnd, exeBaseName));
     g_windowHandles.push_back(hWnd);
 
     return TRUE;
@@ -223,12 +245,34 @@ static int matchWindowTitle(const QString& search, const QString& windowTitle) {
     return windowTitle.size() + (last - first);
 }
 
+// Score a window against the query. The title is always considered; the
+// executable's base name ("notepad") is considered too when the option is on,
+// so a window can be reached by its program even when the title carries no
+// useful text. The better (lower) of the two scores wins; -1 is "no match".
+static int matchWindow(const QString& search, const QString& windowTitle,
+                       const QString& exeBaseName, bool matchProcessName) {
+    int score = matchWindowTitle(search, windowTitle);
+    if (matchProcessName && !exeBaseName.isEmpty()) {
+        const int exeScore = matchWindowTitle(search, exeBaseName);
+        if (exeScore >= 0 && (score < 0 || exeScore < score)) {
+            score = exeScore;
+        }
+    }
+    return score;
+}
+
 void Tasky::getName(QString* name) {
     *name = PLUGIN_NAME;
 }
 
 void Tasky::init() {
     initIconCache();
+    readSettings();
+}
+
+void Tasky::readSettings() {
+    m_maxResults = qBound(0, g_settings->value(TaskyOption::MAX_RESULTS, 0).toInt(), 100);
+    m_matchProcessName = g_settings->value(TaskyOption::MATCH_PROCESS_NAME, false).toBool();
 }
 
 void Tasky::setPath(const QString* path) {
@@ -256,6 +300,7 @@ void Tasky::getResults(QList<InputData>* inputList, QList<CatItem>* result) {
     g_windowTitles.clear();
     g_iconPaths.clear();
     g_windowHandles.clear();
+    g_windowExeNames.clear();
     // The icon cache is resolved once at init and never wiped per query,
     // this only covers a plugin that somehow missed MSG_INIT.
     if (m_iconCacheDir.isEmpty())
@@ -264,8 +309,11 @@ void Tasky::getResults(QList<InputData>* inputList, QList<CatItem>* result) {
     EnumWindows(enumWindowsProc, (LPARAM)this);
 
     QString text = inputList->last().getText();
+
+    QList<CatItem> matches;
     for (int i = 0; i < g_windowTitles.size(); ++i) {
-        const int score = matchWindowTitle(text, g_windowTitles[i]);
+        const int score = matchWindow(text, g_windowTitles[i],
+                                      g_windowExeNames[i], m_matchProcessName);
         if (score < 0) {
             continue;
         }
@@ -278,9 +326,21 @@ void Tasky::getResults(QList<InputData>* inputList, QList<CatItem>* result) {
         // the tighter the match, the higher the usage. Equal scores share one
         // usage, so their relative order stays the Z-order of the push_backs.
         item.usage = 50000 - score;
-        result->push_back(item);
+        matches.push_back(item);
     }
 
+    // The result cap has to pick the best matches, not the first ones: the
+    // enumeration above is in Z-order, not match order. A stable sort keeps the
+    // Z-order among equal scores.
+    if (m_maxResults > 0 && matches.size() > m_maxResults) {
+        std::stable_sort(matches.begin(), matches.end(),
+                         [](const CatItem& a, const CatItem& b) {
+                             return a.usage > b.usage;
+                         });
+        matches = matches.mid(0, m_maxResults);
+    }
+
+    *result += matches;
 }
 
 QString Tasky::getIcon() const {
@@ -337,12 +397,21 @@ void Tasky::launchItem(QList<InputData>* id, CatItem* item) {
 }
 
 void Tasky::doDialog(QWidget* parent, QWidget** dialog) {
-    Q_UNUSED(parent)
-        Q_UNUSED(dialog)
+    if (m_gui == nullptr) {
+        m_gui = new TaskyWidget(parent);
+        *dialog = m_gui;
+    }
 }
 
 void Tasky::endDialog(bool accept) {
-    Q_UNUSED(accept)
+    // The widget is owned by its parent (the option dialog's plugin box); the
+    // parent deletes it when the page is torn down. Tasky holds only a
+    // non-owning pointer, so it must not delete or close the widget here.
+    if (accept && m_gui != nullptr) {
+        m_gui->writeOptions();
+        init();
+    }
+    m_gui = nullptr;
 }
 
 // Resolve the icon cache directory once per Launchy run. The icons are
@@ -372,15 +441,11 @@ void Tasky::initIconCache() {
 // is no identity at all, so like one favicon file per host in WebSearchPy,
 // there is one icon file per process image: every window of the same
 // executable reuses it, across queries and restarts.
-QString Tasky::iconCachePath(HWND hWnd) const {
+QString Tasky::iconCachePath(HWND hWnd, const QString& exeBaseName) const {
     if (m_iconCacheDir.isEmpty())
         return QString();
 
-    QString exePath;
-    QString name;
-    if (getExePathOfWindow(hWnd, &exePath)) {
-        name = QFileInfo(exePath).completeBaseName().toLower();
-    }
+    QString name = exeBaseName.toLower();
     // The process could not be opened, the window handle is all that is left.
     if (name.isEmpty()) {
         name = QString("hwnd_%1").arg((qint64)hWnd);
@@ -401,8 +466,8 @@ static void saveIconPng(const QPixmap& pix, const QString& path) {
     QFile::rename(tmpPath, path);
 }
 
-QString Tasky::getIconFromHWND(HWND hWnd) {
-    QString iconPath = iconCachePath(hWnd);
+QString Tasky::getIconFromHWND(HWND hWnd, const QString& exeBaseName) {
+    QString iconPath = iconCachePath(hWnd, exeBaseName);
     if (iconPath.isEmpty())
         return iconPath;
 
@@ -449,7 +514,10 @@ QString Tasky::getIconFromHWND(HWND hWnd) {
 }
 
 Tasky::Tasky()
-    : LABEL_TASKY(PLUGIN_NAME) {
+    : m_gui(nullptr),
+      m_maxResults(0),
+      m_matchProcessName(false),
+      LABEL_TASKY(PLUGIN_NAME) {
 }
 
 Tasky::~Tasky() {

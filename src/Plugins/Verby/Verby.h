@@ -25,7 +25,21 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "PluginInterface/CatalogItem.h"
 #include "PluginInterface/InputData.h"
 
-class Gui;
+class VerbyWidget;
+
+// QSettings keys for the per-verb enable flags. Declared here so the options
+// page (gui.cpp) and the result builder (Verby.cpp) cannot drift apart; the
+// values are defined in Verby.cpp. Each verb also keeps a usage counter under
+// its parent key ("Verby/<verb>", an int); the enable flag is the boolean
+// "<verb>/enabled" next to it.
+namespace VerbyOption {
+extern const char* const DIR_PROPERTIES;
+extern const char* const RUN_AS_ADMIN;
+extern const char* const OPEN_CONTAINING_FOLDER;
+extern const char* const OPEN_SHORTCUT_FOLDER;
+extern const char* const COPY_PATH;
+extern const char* const FILE_PROPERTIES;
+} // namespace VerbyOption
 
 class Verby : public QObject, public launchy::PluginInterface {
     Q_OBJECT
@@ -47,7 +61,7 @@ private:
     void doDialog(QWidget* parent, QWidget** dialog);
     void endDialog(bool accept);
     bool isMatch(const QString& text1, const QString& text2);
-    void addCatItem(QString text, QList<launchy::CatItem>* results, QString fullName, QString shortName, QString iconName);
+    void addCatItem(QString text, QList<launchy::CatItem>* results, QString fullName, QString shortName, QString iconName, const char* enabledKey);
     void updateUsage(launchy::CatItem& item);
     QString getIcon();
     const QString& getIconPath() const;
@@ -56,7 +70,7 @@ private:
 private:
     QString m_pluginName;
     QString m_libPath;
-    Gui* m_gui;
+    VerbyWidget* m_gui;
 
     const QString LABEL_FILE;
     const QString LABEL_DIR;

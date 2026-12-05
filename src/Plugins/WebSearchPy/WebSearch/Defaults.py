@@ -10,37 +10,13 @@ defaultSetting = {
         "url": "https://translate.google.com/?sl=auto&tl=zh-CN&text=%s&op=translate",
         "name": "Google Translate"
     },
-    "ii": {
+    "bi": {
         "url": "https://www.bing.com/search?q=%s",
         "name": "Bing"
-    },
-    "bd": {
-        "url": "https://www.baidu.com/s?wd=%s",
-        "name": "Baidu"
-    },
-    "bt": {
-        "url": "https://fanyi.baidu.com/mtpe-individual/transText?query=%s&lang=en2zh",
-        "name": "Baidu Translation"
     },
     "gmap": {
         "url": "https://www.google.com/maps/search/?api=1&query=%s",
         "name": "Google Maps"
-    },
-    "bmap": {
-        "url": "https://map.baidu.com/search/%s",
-        "name": "Baidu Maps"
-    },
-    "tao": {
-        "url": "https://s.taobao.com/search?q=%s",
-        "name": "Taobao"
-    },
-    "jd": {
-        "url": "https://search.jd.com/Search?keyword=%s&enc=utf-8",
-        "name": "Jingdong"
-    },
-    "sn": {
-        "url": "https://search.suning.com/%s/",
-        "name": "Suning"
     },
     "cpp": {
         "url": "https://en.cppreference.com/index.php?search=%s",

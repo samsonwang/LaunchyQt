@@ -34,18 +34,19 @@ class QSpinBox;
 // this is the escape hatch) and a status line, because "Everything is not
 // running" and "the SDK is missing" look identical from the result list -- both
 // are simply no results.
-class Gui : public QWidget {
+class EverythingWidget : public QWidget {
     Q_OBJECT
 
 public:
-    explicit Gui(const QString& statusText, QWidget* parent = nullptr);
-    ~Gui() override;
+    explicit EverythingWidget(const QString& statusText, QWidget* parent = nullptr);
+    ~EverythingWidget() override;
 
     // Writes the page back to g_settings. The plugin re-reads them in init().
     void writeOptions();
 
 private slots:
     void browseDll();
+    void browseExe();
 
 private:
     QLabel* m_status;
@@ -57,4 +58,6 @@ private:
     QCheckBox* m_includeFolders;
     QCheckBox* m_queryAfterTab;
     QLineEdit* m_dllPath;
+    QLineEdit* m_exePath;
+    QCheckBox* m_autoStart;
 };

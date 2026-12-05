@@ -18,6 +18,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -30,7 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "EverythingApi.h"
 #include "EverythingQuery.h"
 
-class Gui;
+class EverythingWidget;
 
 namespace launchy {
 
@@ -45,6 +46,8 @@ extern const char* const INCLUDE_FOLDERS;
 extern const char* const QUERY_AFTER_TAB;
 extern const char* const USAGE;
 extern const char* const DLL_PATH;
+extern const char* const EXE_PATH;
+extern const char* const AUTO_START;
 } // namespace EverythingOption
 
 // Adds Everything's file search to the per-keystroke results.
@@ -79,10 +82,23 @@ private:
     QString cacheKey(const QString& text) const;
     bool queryHits(const QString& text, QList<EverythingHit>* hits);
 
+    // Starts the Everything client if the plugin is about to query and the
+    // client is not answering IPC. A no-op when auto-start is off or no
+    // everything.exe is found, so the auto-start is silent unless the user
+    // configured or auto-detected a client. The cooldown keeps the
+    // running-probe from firing on every keystroke.
+    void ensureEverythingRunning();
+
     EverythingApi m_api;
     EverythingSettings m_settings;
     QString m_pluginName;
-    Gui* m_gui;
+    EverythingWidget* m_gui;
+
+    // Resolved path of everything.exe (empty when none is configured or found).
+    QString m_exePath;
+    // Whether the plugin may start the client on its own (see AUTO_START).
+    bool m_autoStart;
+    QElapsedTimer m_autoStartCooldown;
 
     // Three slow queries in a row and the plugin stops asking for this session,
     // instead of freezing the window on every keystroke while Everything

@@ -19,12 +19,15 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #pragma once
 
-#include "ui_dlg.h"
+#include "ui_VerbyWidget.h"
 
-class Gui : public QWidget, private Ui::Dlg {
+class VerbyWidget : public QWidget, private Ui::VerbyWidget {
     Q_OBJECT
 public:
-    Gui(QWidget* parent);
-    virtual ~Gui();
+    VerbyWidget(QWidget* parent);
+    virtual ~VerbyWidget();
     void writeOptions();
+
+private:
+    void readOptions();
 };

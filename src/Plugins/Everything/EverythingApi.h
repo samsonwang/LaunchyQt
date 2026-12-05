@@ -79,6 +79,11 @@ public:
     // Error code -> short description, for the options page and the log.
     static QString errorCodeText(unsigned long code);
 
+    // Resolves the path of everything.exe (the client, not the SDK DLL): an
+    // explicit file path wins, then PATH, then Everything's own install folder.
+    // Empty when nothing is found. Used by the auto-start in the plugin.
+    static QString findEverythingExe(const QString& configuredPath);
+
 private:
     // Everything SDK exports as the DLL really declares them.
     typedef void (LAUNCHY_EVERYTHING_STDCALL* SetSearchWFn)(const wchar_t*);

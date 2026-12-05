@@ -16,11 +16,14 @@ try:
     from PySide2 import QtCore, QtGui, QtWidgets
     from PySide2.QtCore import QLocale
     from PySide2.QtWidgets import QWidget, QApplication
+    from shiboken2 import wrapInstance, getCppPointer
 except Exception as ex:
     try:
         from PySide6.QtWidgets import QWidget, QApplication
     except Exception as ex:
-        print(f"CalcyPy, An error occurred: {ex}")
+        print(f"WeekNum, An error occurred: {ex}")
+
+from WeekNumWidget import WeekNumOption
 
 # Permette di ottenere facilmente date a partire dalla data attuale
 class Calendario:
@@ -34,15 +37,20 @@ class Calendario:
         time_delta = time_delta + (giorno_settimana - oggi_numero)
         return time_delta
 
-    def __init__(self):
+    def __init__(self, week_starts_on=0):
         self.oggi = date.today()
         self.ieri = (self.oggi - timedelta(days=1))
         self.domani = (self.oggi + timedelta(days=1))
 
-        # calcola gli estremi della settimana corrente
+        # Compute the boundaries of the current week. strftime("%w") numbers the
+        # days 0 (Sunday) through 6 (Saturday); first_weekday is the value the
+        # configured first day of the week maps to. The modulo keeps Sunday
+        # correct (0 - 1 would otherwise wrap forward to the next Monday).
         oggi_numero = int( self.oggi.strftime("%w"))
-        self.inizio_settimana = self.oggi - timedelta(days=(oggi_numero-1))
-        self.fine_settimana = self.oggi +timedelta(days=(7-oggi_numero))
+        first_weekday = 0 if week_starts_on == 1 else 1
+        giorni_da_inizio = (oggi_numero - first_weekday) % 7
+        self.inizio_settimana = self.oggi - timedelta(days=giorni_da_inizio)
+        self.fine_settimana = self.inizio_settimana + timedelta(days=6)
         self.settimana_corrente = [self.inizio_settimana, self.fine_settimana]
         self.settimana_precedente = [self.inizio_settimana - timedelta(7), self.fine_settimana - timedelta(7)]
         self.settimana_successiva = [self.inizio_settimana + timedelta(7), self.fine_settimana + timedelta(7)]
@@ -56,16 +64,36 @@ class Calendario:
         self.dom = self.oggi + timedelta(days=self.delta_al_giorno(oggi_numero, 7))
 
 class WeekNum(launchy.Plugin):
+    setting_dir = "WeekNum/"
+
+    # Every setting the plugin reads is listed here with its default. The dict
+    # pre-fills self.settings so a key is never missing, and drives the read one
+    # key at a time.
+    default_settings = {
+        # 0 = Monday, 1 = Sunday
+        'weekStartsOn': 0,
+        # 0 = localized "5/12", 1 = ISO "2026-12-05"
+        'dateFormat': 0,
+    }
+
+    # Only the values offered by the option dialog are usable, anything else is
+    # reset to the default when the setting is read.
+    allowed_values = {
+        'weekStartsOn': (0, 1),
+        'dateFormat': (0, 1),
+    }
 
     def __init__(self):
         launchy.Plugin.__init__(self)
         self.command = "Week Number"
         self.dateInputFormat = '%Y-%m-%d'
         self.weekInputFormat = "%Y-CW%W.%w"
-        self.calendario = Calendario()
+        self.settings = dict(WeekNum.default_settings)
+        self.calendario = Calendario(self.settings['weekStartsOn'])
 
     def init(self):
-        pass
+        self.__readSettings()
+        self.calendario = Calendario(self.settings['weekStartsOn'])
 
     def getName(self):
         return "WeekNum"
@@ -87,7 +115,7 @@ class WeekNum(launchy.Plugin):
 
     # restituisce una data in una stringa codificata con uno specifico formato
     def data_in_stringa(self, data):
-        if data <= self.calendario.oggi:
+        if self.settings['dateFormat'] == 1:
             formato = "%Y-%m-%d"
         else:
             formato = "%#d/%#m"
@@ -96,6 +124,10 @@ class WeekNum(launchy.Plugin):
     
     # restituisce una settimana (una lista con due date, inizio e fine) in una stringa codificata con uno specifico formato
     def settimana_in_stringa(self,settimana):
+        if self.settings['dateFormat'] == 1:
+            formato = "%Y-%m-%d"
+            return str(settimana[0].strftime(formato) + " - " + settimana[1].strftime(formato))
+
         formato = "%#d/%#m/%Y"
         
         if settimana[0].year != settimana[1].year:
@@ -143,7 +175,7 @@ class WeekNum(launchy.Plugin):
         
         # when the pc is hibernated, time passes by and the calendar is not updated...
         if self.calendario.oggi != date.today():
-            self.calendario = Calendario()
+            self.calendario = Calendario(self.settings['weekStartsOn'])
         
         fixed_command_results = { 
             "Week": self.settimana_in_stringa(self.calendario.settimana_corrente),
@@ -225,11 +257,51 @@ class WeekNum(launchy.Plugin):
     def launchyHide(self):
         pass
 
-    def doDialog(self, parent):
-        pass
+    def doDialog(self, parentWidgetPtr):
+        parentWidget = wrapInstance(parentWidgetPtr, QWidget)
+        self.widget = WeekNumOption(parentWidget, self.setting_dir, self.settings)
+        return getCppPointer(self.widget)[0]
 
     def endDialog(self, accept):
-        pass
+        self.widget.hide()
+        if accept:
+            self.widget.writeSettings()
+            self.__readSettings()
+            self.calendario = Calendario(self.settings['weekStartsOn'])
+        del self.widget
+        self.widget = None
+
+    def __readSettings(self):
+        # Read one key at a time so a single bad value (a leftover entry from an
+        # older version or a hand-edited ini) cannot leave the dict half filled.
+        for key, default in WeekNum.default_settings.items():
+            self.settings[key] = self.__readSetting(key, default)
+
+    def __readSetting(self, key, default):
+        raw = launchy.settings.value(self.setting_dir + key, default)
+
+        if raw is None:
+            return default
+
+        value = self.__asInt(raw, default)
+
+        allowed = WeekNum.allowed_values.get(key)
+        if allowed is not None and value not in allowed:
+            return default
+
+        return value
+
+    @staticmethod
+    def __asInt(raw, default):
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            pass
+
+        try:
+            return int(str(raw).strip())
+        except (TypeError, ValueError):
+            return default
 
 def getPlugin():
     return WeekNum

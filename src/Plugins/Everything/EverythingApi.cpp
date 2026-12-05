@@ -79,6 +79,36 @@ void appendRegistryFolder(QStringList* folders) {
     }
 }
 
+// Every folder that can hold Everything's install: the program-files locations
+// on every drive, plus the install path recorded by an installer build. A
+// portable copy records nothing, which is why the drive scan exists.
+QStringList everythingInstallFolders() {
+    QStringList folders;
+
+    const QByteArray envNames[] = { QByteArray("ProgramFiles"),
+                                    QByteArray("ProgramFiles(x86)"),
+                                    QByteArray("ProgramW6432") };
+    for (const QByteArray& name : envNames) {
+        const QString value = QString::fromLocal8Bit(qgetenv(name.constData()));
+        if (!value.isEmpty()) {
+            folders << value + QLatin1String("/Everything");
+        }
+    }
+    for (const QFileInfo& drive : QDir::drives()) {
+        const QString root = drive.absoluteFilePath();
+        folders << root + QLatin1String("/Program Files/Everything")
+                << root + QLatin1String("/Program Files (x86)/Everything");
+    }
+    appendRegistryFolder(&folders);
+
+    const QString everythingExe = QStandardPaths::findExecutable(QStringLiteral("everything.exe"));
+    if (!everythingExe.isEmpty()) {
+        folders << QFileInfo(everythingExe).absolutePath();
+    }
+
+    return folders;
+}
+
 } // namespace
 
 EverythingApi::EverythingApi()
@@ -209,28 +239,7 @@ QStringList EverythingApi::candidatePaths(const QString& configuredPath) {
 
     // Everything's own folder: the SDK is normally unpacked next to the client,
     // and a portable copy leaves no registry trace to follow.
-    QStringList folders;
-    const QByteArray envNames[] = { QByteArray("ProgramFiles"),
-                                    QByteArray("ProgramFiles(x86)"),
-                                    QByteArray("ProgramW6432") };
-    for (const QByteArray& name : envNames) {
-        const QString value = QString::fromLocal8Bit(qgetenv(name.constData()));
-        if (!value.isEmpty()) {
-            folders << value + QLatin1String("/Everything");
-        }
-    }
-    for (const QFileInfo& drive : QDir::drives()) {
-        const QString root = drive.absoluteFilePath();
-        folders << root + QLatin1String("/Program Files/Everything")
-                << root + QLatin1String("/Program Files (x86)/Everything");
-    }
-    appendRegistryFolder(&folders);
-
-    const QString everythingExe = QStandardPaths::findExecutable(QStringLiteral("everything.exe"));
-    if (!everythingExe.isEmpty()) {
-        folders << QFileInfo(everythingExe).absolutePath();
-    }
-
+    const QStringList folders = everythingInstallFolders();
     for (const QString& folder : folders) {
         files << dllNamesInFolder(folder);
     }
@@ -247,6 +256,35 @@ QStringList EverythingApi::candidatePaths(const QString& configuredPath) {
         unique << file;
     }
     return unique;
+}
+
+QString EverythingApi::findEverythingExe(const QString& configuredPath) {
+    const QString configured = configuredPath.trimmed();
+    if (!configured.isEmpty()) {
+        const QFileInfo info(configured);
+        if (info.isFile()) {
+            return QDir::cleanPath(QDir::fromNativeSeparators(info.absoluteFilePath()));
+        }
+    }
+
+    // On PATH: a portable copy run from the command line is often here.
+    const QString fromPath = QStandardPaths::findExecutable(QStringLiteral("everything.exe"));
+    if (!fromPath.isEmpty()) {
+        return QDir::cleanPath(QDir::fromNativeSeparators(fromPath));
+    }
+
+    // Everything's own install folder, program files and the installer's
+    // recorded path.
+    const QStringList folders = everythingInstallFolders();
+    for (const QString& folder : folders) {
+        const QString candidate = QDir::cleanPath(QDir::fromNativeSeparators(
+            folder + QLatin1String("/everything.exe")));
+        if (QFileInfo(candidate).isFile()) {
+            return candidate;
+        }
+    }
+
+    return QString();
 }
 
 bool EverythingApi::load(const QString& configuredPath) {
