@@ -880,10 +880,17 @@ jobs:
           if stray:
               sys.exit('sys.path is not isolated to the packaged runtime: %r' % (stray,))
           pat = re.compile(r'^\s*(?:from\s+([A-Za-z_][\w.]*)\s+import|import\s+([A-Za-z_][\w.]*))')
-          # shipped by the build / the pruned PySide2 / optional 3rd party
+          # shipped by the build / the pruned PySide2 / optional 3rd party, but
+          # not present as plugin sources (launchy.pyd, the bundled PySide2 and
+          # the optional site-packages) -- only these need a manual entry
           local = set(['launchy', 'launchy_util', 'PySide2', 'PySide6', 'shiboken2',
-                       'bs4', 'requests', 'Calculator', 'CaselessDict',
-                       'future_ntpath', 'translator', 'WebSearch', 'Calcy', 'Diry'])
+                       'bs4', 'requests'])
+          # anything the plugin ships as a .py file (or as a package directory
+          # carrying an __init__.py) is resolved from the plugin's own directory
+          # at runtime, not from the stdlib zip. Collecting these from the copied
+          # sources keeps new files and renames working without touching this list.
+          src = set(p.stem for p in pathlib.Path(root).rglob('*.py'))
+          src |= set(p.parent.name for p in pathlib.Path(root).rglob('__init__.py'))
           # python-2 only names, guarded by `sys.version_info[0] < 3` in the sources
           py2only = set(['ConfigParser', 'StringIO'])
           names = set()
@@ -892,7 +899,7 @@ jobs:
                   m = pat.match(line)
                   if m:
                       names.add((m.group(1) or m.group(2)).split('.')[0])
-          names = sorted(n for n in names - local - py2only - {'__future__', ''})
+          names = sorted(n for n in names - local - src - py2only - {'__future__', ''})
           bad = []
           for name in names:
               try:
