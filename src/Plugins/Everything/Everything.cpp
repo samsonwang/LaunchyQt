@@ -131,25 +131,32 @@ void Everything::ensureEverythingRunning() {
     runProgram(m_exePath, QStringLiteral("-startup"));
 }
 
-QString Everything::statusText() {
+QString Everything::dllStatusText() {
+    // The label next to "Everything64.dll:" shows the resolved DLL path (and
+    // version). When the SDK is missing the hint below explains instead.
     if (!m_api.isLoaded()) {
-        return tr("Everything64.dll not found - unzip Everything-SDK.zip and point the path below "
-                  "at it, or leave it next to Everything.exe.");
+        return QString();
     }
 
-    QString text = tr("DLL: %1").arg(m_api.dllPath());
+    QString text = m_api.dllPath();
     if (!m_api.version().isEmpty()) {
         text += QStringLiteral("  (") + m_api.version() + QLatin1String(")");
+    }
+    return text;
+}
+
+QString Everything::runStatusText() {
+    // Without the SDK there is no client to ask, so there is no run status to
+    // show either; the DLL line above already says why nothing works.
+    if (!m_api.isLoaded()) {
+        return QString();
     }
 
     QString error;
     if (m_api.isEverythingRunning(&error)) {
-        text += QLatin1String("\n") + tr("Everything: running");
+        return tr("Everything: running");
     }
-    else {
-        text += QLatin1String("\n") + tr("Everything: not reachable - %1").arg(error);
-    }
-    return text;
+    return tr("Everything: not reachable - %1").arg(error);
 }
 
 QString Everything::cacheKey(const QString& text) const {
@@ -252,7 +259,8 @@ void Everything::launchItem(QList<InputData>* inputData, CatItem* item) {
 
 void Everything::doDialog(QWidget* parent, QWidget** newDlg) {
     if (m_gui == nullptr) {
-        m_gui = new EverythingWidget(statusText(), parent);
+        m_gui = new EverythingWidget(dllStatusText(), m_exePath, runStatusText(),
+                                     m_api.isLoaded(), parent);
         *newDlg = m_gui;
     }
 }

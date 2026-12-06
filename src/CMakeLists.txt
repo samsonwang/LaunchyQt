@@ -959,6 +959,12 @@ set (SOURCES_EVERYTHING
   ${SRC_DIR}/Plugins/Everything/EverythingWidget.h
   ${SRC_DIR}/Plugins/Everything/EverythingWidget.cpp)
 
+# qt source files
+set (SOURCES_QT_EVERYTHING
+  ${SRC_DIR}/Plugins/Everything/EverythingWidget.ui)
+source_group ("Qt Files" FILES ${SOURCES_QT_EVERYTHING})
+list (APPEND SOURCES_EVERYTHING ${SOURCES_QT_EVERYTHING})
+
 target_sources (Plugin.Everything
   PRIVATE ${SOURCES_EVERYTHING})
 

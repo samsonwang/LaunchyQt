@@ -78,7 +78,8 @@ private:
     void endDialog(bool accept);
 
     void readSettings();
-    QString statusText();
+    QString dllStatusText();
+    QString runStatusText();
     QString cacheKey(const QString& text) const;
     bool queryHits(const QString& text, QList<EverythingHit>* hits);
 
