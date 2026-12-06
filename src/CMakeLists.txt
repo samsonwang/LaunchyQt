@@ -57,6 +57,22 @@ set (LAUNCHY_GIT_HASH "" CACHE STRING
 # them. Pass -DLAUNCHY_BUILD_TESTS=ON to enable (see the test section below).
 option (LAUNCHY_BUILD_TESTS "Build the unit tests (QTest + CTest)" OFF)
 
+# Plugins whose folder name is listed here are left out of the build and the
+# deploy tree entirely: a native plugin's add_library block is skipped (so its
+# MODULE never lands in plugins/<Name>/) and a python plugin's folder is skipped
+# during the copy loop below. Semicolon-separated list, e.g.:
+#
+#   -DLAUNCHY_DISABLED_PLUGINS="UWPApp;WebSearchPy"
+#
+# Intended for retiring a plugin whose dependencies or behaviour no longer fit
+# the current tree without deleting its sources yet.
+#
+# Default disables the four python plugins that are outdated (Edge, DiryPy,
+# TranslatorPy, Birdie). Override with -D to change the set or
+# -DLAUNCHY_DISABLED_PLUGINS= to re-enable everything.
+set (LAUNCHY_DISABLED_PLUGINS "Birdie;Edge;DiryPy;Shortie;TranslatorPy" CACHE STRING
+  "Semicolon-separated plugin names to exclude from the build and output tree")
+
 set (LAUNCHY_BUILD_INFO_HEADER ${CMAKE_BINARY_DIR}/generated/LaunchyBuildInfo.h)
 set (LAUNCHY_BUILD_INFO_SCRIPT ${SRC_DIR}/cmake/GenerateBuildInfo.cmake)
 
@@ -655,6 +671,12 @@ foreach (pyPluginDir ${PY_PLUGIN_DIRS})
   endif ()
 endforeach ()
 
+# Drop any python plugin the user disabled via LAUNCHY_DISABLED_PLUGINS before
+# counting and copying them. Guarded: list(REMOVE_ITEM) needs at least one value.
+if (LAUNCHY_DISABLED_PLUGINS)
+  list (REMOVE_ITEM PYTHON_PLUGINS ${LAUNCHY_DISABLED_PLUGINS})
+endif ()
+
 list (LENGTH PYTHON_PLUGINS PYTHON_PLUGIN_COUNT)
 message (STATUS "python plugins (${PYTHON_PLUGIN_COUNT}): ${PYTHON_PLUGINS}")
 
@@ -829,6 +851,7 @@ endif ()
 
 ##################################################
 # plugin: Runner
+if (NOT "Runner" IN_LIST LAUNCHY_DISABLED_PLUGINS)
 add_library (Plugin.Runner MODULE)
 
 set_target_properties(Plugin.Runner PROPERTIES
@@ -868,10 +891,12 @@ set (RESOURCES_RUNNER
 add_custom_command (TARGET Plugin.Runner POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
   ${RESOURCES_RUNNER} ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Runner)
+endif ()
 
 ##################################################
 if (WIN32)
 # plugin: Tasky
+if (NOT "Tasky" IN_LIST LAUNCHY_DISABLED_PLUGINS)
 add_library (Plugin.Tasky MODULE)
 
 set_target_properties(Plugin.Tasky PROPERTIES
@@ -908,9 +933,11 @@ add_custom_command (TARGET Plugin.Tasky POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
   ${RESOURCES_TASKY} ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Tasky)
 endif ()
+endif ()
 ##################################################
 if (WIN32)
 # plugin: UWPApp
+if (NOT "UWPApp" IN_LIST LAUNCHY_DISABLED_PLUGINS)
 add_library (Plugin.UWPApp MODULE)
 
 set_target_properties(Plugin.UWPApp PROPERTIES
@@ -936,6 +963,7 @@ target_link_libraries (Plugin.UWPApp
 set_target_properties (Plugin.UWPApp PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/UWPApp")
 endif ()
+endif ()
 ##################################################
 if (WIN32)
 # plugin: Everything
@@ -944,6 +972,7 @@ if (WIN32)
 # at run time (QLibrary, see EverythingApi.cpp): nothing links against it, so a
 # missing DLL costs the plugin's results and nothing else. Windows-only for the
 # same reason -- the index is a Windows program.
+if (NOT "Everything" IN_LIST LAUNCHY_DISABLED_PLUGINS)
 add_library (Plugin.Everything MODULE)
 
 set_target_properties(Plugin.Everything PROPERTIES
@@ -976,8 +1005,10 @@ target_link_libraries (Plugin.Everything
 set_target_properties (Plugin.Everything PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Everything")
 endif ()
+endif ()
 ##################################################
 # plugin: Verby
+if (NOT "Verby" IN_LIST LAUNCHY_DISABLED_PLUGINS)
 add_library (Plugin.Verby MODULE)
 
 set_target_properties(Plugin.Verby PROPERTIES
@@ -1020,6 +1051,7 @@ set (RESOURCES_VERBY
 add_custom_command (TARGET Plugin.Verby POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
   ${RESOURCES_VERBY} ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Verby)
+endif ()
 
 ##################################################
 # python plugins: copy them after the C++ targets
@@ -1030,23 +1062,23 @@ add_custom_command (TARGET Plugin.Verby POST_BUILD
 # Pin PythonPlugins.Deploy to the very end of `all`, so plugins/<Name>/ only
 # exists once Launchy.exe, PluginInterface, PluginPy, every native plugin and the
 # generated .qm files are all in place.
+# Only reference the native plugin targets that actually exist: a plugin listed
+# in LAUNCHY_DISABLED_PLUGINS was never added as a target, so naming it here
+# would make add_dependencies fail on a missing target.
 if (WIN32)
-  set (PYTHON_PLUGINS_DEPENDS
-    Launchy
-    Launchy.Translations
-    PluginPy
-    Plugin.Runner
-    Plugin.Tasky
-    Plugin.UWPApp
-    Plugin.Everything
-    Plugin.Verby)
+  set (PYTHON_PLUGINS_DEPENDS Launchy Launchy.Translations PluginPy)
+  foreach (_plugin Runner Tasky UWPApp Everything Verby)
+    if (NOT "${_plugin}" IN_LIST LAUNCHY_DISABLED_PLUGINS)
+      list (APPEND PYTHON_PLUGINS_DEPENDS "Plugin.${_plugin}")
+    endif ()
+  endforeach ()
 else ()
-  set (PYTHON_PLUGINS_DEPENDS
-    Launchy
-    Launchy.Translations
-    PluginPy
-    Plugin.Runner
-    Plugin.Verby)
+  set (PYTHON_PLUGINS_DEPENDS Launchy Launchy.Translations PluginPy)
+  foreach (_plugin Runner Verby)
+    if (NOT "${_plugin}" IN_LIST LAUNCHY_DISABLED_PLUGINS)
+      list (APPEND PYTHON_PLUGINS_DEPENDS "Plugin.${_plugin}")
+    endif ()
+  endforeach ()
 endif ()
 
 add_dependencies (PythonPlugins.Deploy ${PYTHON_PLUGINS_DEPENDS})

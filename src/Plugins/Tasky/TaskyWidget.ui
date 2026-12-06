@@ -41,14 +41,20 @@
         </item>
         <item>
          <widget class="QSpinBox" name="spinMaxResults">
+          <property name="minimumSize">
+           <size>
+            <width>100</width>
+            <height>0</height>
+           </size>
+          </property>
+          <property name="specialValueText">
+           <string>Unlimited</string>
+          </property>
           <property name="minimum">
            <number>0</number>
           </property>
           <property name="maximum">
            <number>100</number>
-          </property>
-          <property name="specialValueText">
-           <string>Unlimited</string>
           </property>
          </widget>
         </item>
