@@ -67,8 +67,8 @@ option (LAUNCHY_BUILD_TESTS "Build the unit tests (QTest + CTest)" OFF)
 # Intended for retiring a plugin whose dependencies or behaviour no longer fit
 # the current tree without deleting its sources yet.
 #
-# Default disables the four python plugins that are outdated (Edge, DiryPy,
-# TranslatorPy, Birdie). Override with -D to change the set or
+# Default disables the five python plugins that are outdated (Birdie, Edge,
+# DiryPy, Shortie, TranslatorPy). Override with -D to change the set or
 # -DLAUNCHY_DISABLED_PLUGINS= to re-enable everything.
 set (LAUNCHY_DISABLED_PLUGINS "Birdie;Edge;DiryPy;Shortie;TranslatorPy" CACHE STRING
   "Semicolon-separated plugin names to exclude from the build and output tree")

@@ -778,10 +778,19 @@ jobs:
           }
 
           # 1) each src/Plugins/<Name>/<Name>.py must have landed in plugins/<Name>/
-          #    (a folder without a matching .py is a native plugin, skip it)
+          #    (a folder without a matching .py is a native plugin, skip it).
+          #    Plugins CMake skipped (LAUNCHY_DISABLED_PLUGINS, possibly overridden
+          #    via -D) are read back from the configure cache so this check follows
+          #    the build's own decision instead of re-listing the retired set here.
+          $disabled = @()
+          $cacheLine = Select-String -Path 'build/CMakeCache.txt' -Pattern '^LAUNCHY_DISABLED_PLUGINS:STRING=(.*)$' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($cacheLine) {
+            $disabled = @($cacheLine.Matches[0].Groups[1].Value -split ';' | Where-Object { $_ })
+          }
           $expected = @()
           foreach ($dir in (Get-ChildItem -Path "src/Plugins" -Directory)) {
             if (-not (Test-Path (Join-Path $dir.FullName "$($dir.Name).py"))) { continue }
+            if ($disabled -contains $dir.Name) { continue }
             $expected += $dir.Name
           }
           if ($expected.Count -eq 0) {

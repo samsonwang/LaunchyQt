@@ -58,6 +58,11 @@
          </item>
          <item>
           <widget class="QLabel" name="m_status_2">
+           <property name="font">
+            <font>
+             <italic>true</italic>
+            </font>
+           </property>
            <property name="text">
             <string>exe path</string>
            </property>
@@ -116,6 +121,11 @@
          </item>
          <item>
           <widget class="QLabel" name="m_status">
+           <property name="font">
+            <font>
+             <italic>true</italic>
+            </font>
+           </property>
            <property name="text">
             <string>dll path</string>
            </property>
