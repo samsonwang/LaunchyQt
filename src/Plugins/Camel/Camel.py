@@ -18,21 +18,34 @@ try:
     from PySide2 import QtCore, QtGui, QtWidgets
     from PySide2.QtCore import QLocale
     from PySide2.QtWidgets import QWidget, QApplication
+    from shiboken2 import wrapInstance, getCppPointer
 except Exception as ex:
     try:
         from PySide6.QtWidgets import QWidget, QApplication
     except Exception as ex:
-        print(f"CalcyPy, An error occurred: {ex}")
+        print(f"Camel, An error occurred: {ex}")
 
+from CamelWidget import CamelOption
 
 
 class Camel(Plugin):
+    setting_dir = "Camel/"
+
+    # Every setting the plugin reads is listed here with its default, so a key
+    # is never missing; the dict pre-fills self.settings and drives the read.
+    default_settings = {
+        # String the Join command inserts between lines.
+        'joinSeparator': ',',
+        # String the Split command breaks the text on.
+        'splitSeparator': ',',
+    }
 
     def __init__(self):
         launchy.Plugin.__init__(self)
+        self.settings = dict(Camel.default_settings)
 
     def init(self):
-        pass
+        self.__readSettings()
 
     def getName(self):
         return "Camel"
@@ -100,9 +113,9 @@ class Camel(Plugin):
                 elif finalName == "Strip":
                     finalUrl = re.sub(' +', ' ', inputText.strip())
                 elif finalName == "Join":
-                    finalUrl = inputText.replace("\n",",")
+                    finalUrl = inputText.replace("\n", self.settings['joinSeparator'])
                 elif finalName == "Split":
-                    finalUrl = inputText.replace(",","\n")
+                    finalUrl = inputText.replace(self.settings['splitSeparator'], "\n")
                 elif finalName == "Compat":
                     finalUrl = inputText.replace("\t","")
                 elif finalName == "Flip":
@@ -129,11 +142,28 @@ class Camel(Plugin):
     def launchyHide(self):
         pass
 
-    def doDialog(self, parent):
-        pass
+    def doDialog(self, parentWidgetPtr):
+        parentWidget = wrapInstance(parentWidgetPtr, QWidget)
+        self.widget = CamelOption(parentWidget, self.setting_dir, self.settings)
+        return getCppPointer(self.widget)[0]
 
     def endDialog(self, accept):
-        pass
+        self.widget.hide()
+        if accept:
+            self.widget.writeSettings()
+            self.__readSettings()
+        del self.widget
+        self.widget = None
+
+    def __readSettings(self):
+        for key, default in Camel.default_settings.items():
+            self.settings[key] = self.__readSetting(key, default)
+
+    def __readSetting(self, key, default):
+        raw = launchy.settings.value(self.setting_dir + key, default)
+        if raw is None:
+            return default
+        return str(raw)
 
 def getPlugin():
     return Camel
