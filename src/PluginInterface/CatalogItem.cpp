@@ -62,6 +62,7 @@ bool catItemFromJson(const QJsonObject& obj, CatItem& item) {
 
 CatItem::CatItem()
     : usage(0),
+      priority(0),
       data(NULL) {
 
 }
@@ -69,6 +70,7 @@ CatItem::CatItem()
 CatItem::CatItem(const QString& full, bool isDir)
     : fullPath(full),
       usage(0),
+      priority(0),
       data(NULL) {
     int last = fullPath.lastIndexOf("/");
     if (last == -1) {
@@ -95,6 +97,7 @@ CatItem::CatItem(const QString& full, const QString& shortN)
     : fullPath(full),
       shortName(shortN),
       usage(0),
+      priority(0),
       data(NULL) {
 
     searchName = shortName.toLower();
@@ -105,6 +108,7 @@ CatItem::CatItem(const QString& full, const QString& shortN, const QString& plug
     : fullPath(full),
       shortName(shortN),
       usage(0),
+      priority(0),
       pluginName(plugin),
       data(NULL) {
 
@@ -118,6 +122,7 @@ CatItem::CatItem(const QString& full, const QString& shortN,
       shortName(shortN),
       iconPath(iconPath),
       usage(0),
+      priority(0),
       pluginName(plugin),
       data(NULL) {
 

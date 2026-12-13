@@ -55,6 +55,10 @@ void CatItem::setUsage(int usage) {
     m_data.usage = usage;
 }
 
+void CatItem::setPriority(int priority) {
+    m_data.priority = priority;
+}
+
 CatItemList::CatItemList(QList<launchy::CatItem>* data)
     : m_data(data) {
 }

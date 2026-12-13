@@ -55,6 +55,7 @@ struct CatalogRank {
     int findPos = -1;          // min(indexOf in searchName, indexOf in searchNameTrans)
     int wordMatches = 0;       // countMatchWords(), valid only when findPos == -1
     int usage = 0;
+    int priority = 0;          // CatItem::priority, plugin-declared, higher first
     int nameLen = 0;
 };
 
@@ -78,6 +79,8 @@ CatalogRank makeRank(const CatItem& item, const QString& searchText,
 
 // THE ranking policy: true when 'a' ranks before 'b'.
 // 'matchLen' is the query length (the single-character rule depends on it).
+// A demoted item (negative usage) is always last, then CatItem::priority
+// decides (higher first), then the match quality.
 // The order is total (the fullPath tiebreaker makes every pair decidable),
 // so partial_sort and stable_sort agree.
 bool rankBefore(const CatalogRank& a, const CatalogRank& b, int matchLen);

@@ -47,6 +47,10 @@ public:
     std::string iconPath() const;
     void setUsage(int usage);
 
+    // Ranking priority, higher sorts earlier. This is how a plugin says "my row
+    // is the answer, not a match" -- see launchy::CatItem::priority.
+    void setPriority(int priority);
+
 private:
     launchy::CatItem m_data;
 };

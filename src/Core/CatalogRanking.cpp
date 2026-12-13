@@ -77,6 +77,7 @@ CatalogRank makeRank(const CatItem& item, const QString& searchText,
     r.findPos = std::min(item.searchName.indexOf(searchText),
                          item.searchNameTrans.indexOf(searchText));
     r.usage = item.usage;
+    r.priority = item.priority;
     r.nameLen = item.shortName.size();
     // Only needed when neither name contains the query as a contiguous substring;
     // the comparator never reads wordMatches otherwise, so skip the work.
@@ -92,6 +93,16 @@ bool rankBefore(const CatalogRank& a, const CatalogRank& b, int matchLen) {
         return false;
     if (b.usage < 0 && a.usage >= 0)
         return true;
+
+    // Plugin-declared priority, straight after the demotion check. A derived
+    // answer ("0x00ff" answering "255") never contains the query, so no
+    // match-quality rule could ever put it above a file whose name does; the
+    // plugin has to say so explicitly, and this key is where it is honoured.
+    // It stays below the demotion check: an item the user demoted is last no
+    // matter what its plugin thinks. Priority is also how one plugin orders its
+    // own rows (CalcyPy: dec -> hex -> oct -> bin -> size).
+    if (a.priority != b.priority)
+        return a.priority > b.priority;
 
     // Exact match between search text and item name has highest priority
     if (a.exactEqual && !b.exactEqual)
@@ -136,13 +147,12 @@ bool rankBefore(const CatalogRank& a, const CatalogRank& b, int matchLen) {
         // Neither item contains the whole query as a contiguous substring
         // (typical for out-of-order / multi-word queries).
         //
-        // Usage is compared before the word count. This is the only branch a
-        // plugin's dynamic result can ever reach: such an item carries the
-        // answer instead of the typed query in its name (CalcyPy answers
-        // "12+3" with an item named "15"), so it matches none of the query
-        // words and every catalog match would outrank it on the word count
-        // alone. A high usage is all a plugin has to say "put me first", so
-        // it has to be honoured here. Items with equal usage - the common
+        // Usage is compared before the word count. A plugin result carries the
+        // answer instead of the typed query in its name (CalcyPy answers "12+3"
+        // with an item named "15"), so it matches none of the query words and
+        // every catalog match would outrank it on the word count alone. Plugins
+        // that do not set CatItem::priority (DiryPy stamps 50000/50001, Tasky
+        // 50000 - score) rely on usage here. Items with equal usage - the common
         // case for catalog entries that were never launched - still get the
         // multi-word ranking below.
         //

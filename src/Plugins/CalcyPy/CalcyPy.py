@@ -141,40 +141,45 @@ class CalcyPy(Plugin):
             retInBin = None
             retInSize = None
 
+        # Row order: priority, higher first. These rows are named after the
+        # answer, never after what was typed, so no match-quality rule can lift
+        # them above a file whose name contains the query -- priority is the
+        # explicit "this is the answer" key. usage is left at 0 on purpose: it
+        # is a launch count, and these rows are regenerated for every query.
         if retInFloat is not None:
             item = CatItem("float.calcypy", retInFloat,
                            self.getName(), self.getIcon())
-            item.setUsage(50000)
+            item.setPriority(6)
             resultsList.append(item)
 
         if retInDec is not None:
             item = CatItem("dec.calcypy", retInDec,
                            self.getName(), self.getIcon())
-            item.setUsage(50000)
+            item.setPriority(5)
             resultsList.append(item)
 
         if retInHex is not None:
             item = CatItem("hex.calcypy", retInHex,
                            self.getName(), self.getIcon())
-            item.setUsage(40000)
+            item.setPriority(4)
             resultsList.append(item)
 
         if retInOct is not None:
             item = CatItem("oct.calcypy", retInOct,
                            self.getName(), self.getIcon())
-            item.setUsage(30000)
+            item.setPriority(3)
             resultsList.append(item)
 
         if retInBin is not None:
             item = CatItem("bin.calcypy", retInBin,
                            self.getName(), self.getIcon())
-            item.setUsage(20000)
+            item.setPriority(2)
             resultsList.append(item)
 
         if retInSize is not None:
             item = CatItem("size.calcypy", retInSize,
                            self.getName(), self.getIcon())
-            item.setUsage(10000)
+            item.setPriority(1)
             resultsList.append(item)
 
     def getCatalog(self, catlogList):
@@ -346,7 +351,9 @@ class CalcyPy(Plugin):
             if self.settings['showBasePrefix']:
                 hexFmtStr += '0x'
             if self.settings['showZeroHex']:
-                width = int(self.settings['bitwidth'] / 8)
+                # One hex digit per 4 bits. bitwidth / 8 is the byte count, which
+                # left a 16-bit answer padded to 2 digits instead of 4.
+                width = int(self.settings['bitwidth'] / 4)
                 hexFmtStr += ('%%0%dx' % width)
             else:
                 hexFmtStr += '%x'
@@ -372,7 +379,9 @@ class CalcyPy(Plugin):
             if self.settings['showBasePrefix']:
                 octFmtStr += '0'
             if self.settings['showZeroOct']:
-                width = int(self.settings['bitwidth'] / 3)
+                # One octal digit per 3 bits, rounded up: 16 bits needs 6 digits
+                # (0177777), not the 5 an integer division produced.
+                width = (self.settings['bitwidth'] + 2) // 3
                 octFmtStr += ('%%0%do' % width)
             else:
                 octFmtStr += '%o'

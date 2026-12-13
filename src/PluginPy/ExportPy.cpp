@@ -136,7 +136,8 @@ PYBIND11_MODULE(launchy, m) {
         .def("fullPath", &exportpy::CatItem::fullPath)
         .def("shortName", &exportpy::CatItem::shortName)
         .def("iconPath", &exportpy::CatItem::iconPath)
-        .def("setUsage", &exportpy::CatItem::setUsage);
+        .def("setUsage", &exportpy::CatItem::setUsage)
+        .def("setPriority", &exportpy::CatItem::setPriority);
 
     py::class_<exportpy::CatItemList>(m, "CatItemList")
         //.def(py::init<>())

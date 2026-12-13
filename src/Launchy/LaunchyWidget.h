@@ -147,6 +147,14 @@ protected:
     // debounce timer once typing pauses.
     void doSearch();
     void searchOnInput();
+    // Key the promotion table is filed under, shared by the three places that
+    // touch it (record a launch, look it up, forget it with Shift+Delete): the
+    // text of the segment being searched, lowercased. It has to stay equal to
+    // searchOnInput()'s `searchTextLower`, which is the same string and the one
+    // handed to CatItemCompareWithPromotion as its query -- a launch filed under
+    // any other spelling is never found again. Empty when there is no segment,
+    // which no entry can match.
+    QString promotionKey() const;
     void launchItem();
     void startDropTimer();
     // Re-applies the translated texts to the actions, the tool tips and the

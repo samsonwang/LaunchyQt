@@ -57,6 +57,7 @@ private slots:
     void removeAtDropsOnlyThatEntry();
     void getItemOutOfRangeIsEmpty();
     void promotionMovesToFront();
+    void removePromotionForgetsOnlyThatQuery();
     void saveLoadRoundTrip();
     void searchSkipsSingleSegmentCommands();
 
@@ -175,6 +176,59 @@ void TestCommandHistory::promotionMovesToFront() {
     // An empty query or item is refused
     history.setPromotedItem("", "x", "y");
     QVERIFY(!history.promotedItem("", shortName, fullPath));
+}
+
+// Shift+Delete demotes a row and drops its promotion: the ranking must not put
+// it back on top the next time that query runs. Only the (query, item) pair the
+// user demoted is forgotten -- the same item stays promoted under any other
+// query, where it was chosen for a different reason.
+void TestCommandHistory::removePromotionForgetsOnlyThatQuery() {
+    const QString path = historyPath("forget");
+
+    {
+        CommandHistory history;
+        history.load(path);
+
+        // The table holds one item per query: the file row is the answer for
+        // both "12" (demoted later) and its own query "vm_log" (kept).
+        history.setPromotedItem("12", "vm_log.txt", "C:/logs/vm_log.txt");
+        history.setPromotedItem("vm_log", "vm_log.txt", "C:/logs/vm_log.txt");
+        history.setPromotedItem("whisper", "calc", "C:/calc.exe");
+
+        QString shortName;
+        QString fullPath;
+
+        // A path that this query never recorded is not touched, and neither is
+        // any other query naming the same path (only "12" is forgotten here)
+        QVERIFY(!history.removePromotion("12", "C:/other.txt"));
+
+        QVERIFY(history.removePromotion("12", "C:/logs/vm_log.txt"));
+        // Removing the same pair twice reports "nothing was there"
+        QVERIFY(!history.removePromotion("12", "C:/logs/vm_log.txt"));
+
+        // "12" is forgotten entirely; the item survives under its own query
+        QVERIFY(!history.promotedItem("12", shortName, fullPath));
+        QVERIFY(history.promotedItem("vm_log", shortName, fullPath));
+        QCOMPARE(fullPath, QString("C:/logs/vm_log.txt"));
+
+        // An unrelated query keeps its promotion
+        QVERIFY(history.promotedItem("whisper", shortName, fullPath));
+        QCOMPARE(fullPath, QString("C:/calc.exe"));
+
+        // An empty key matches nothing (no segment, nothing to forget)
+        QVERIFY(!history.removePromotion("", "C:/calc.exe"));
+        QVERIFY(!history.removePromotion("whisper", ""));
+    }
+
+    // The removal persisted immediately, exactly like setPromotedItem()
+    CommandHistory reloaded;
+    QVERIFY(reloaded.load(path));
+    QString shortName;
+    QString fullPath;
+    QVERIFY(!reloaded.promotedItem("12", shortName, fullPath));
+    QVERIFY(reloaded.promotedItem("vm_log", shortName, fullPath));
+    QVERIFY(reloaded.promotedItem("whisper", shortName, fullPath));
+    QCOMPARE(fullPath, QString("C:/calc.exe"));
 }
 
 void TestCommandHistory::saveLoadRoundTrip() {

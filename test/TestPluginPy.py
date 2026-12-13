@@ -136,6 +136,14 @@ class CatItemBinding(unittest.TestCase):
         item.setUsage(50000)
         item.setUsage(-1)
 
+    def testSetPriorityAcceptsAnInt(self):
+        # The "this row is an answer, not a match" key. CalcyPy orders its rows
+        # with it, so a missing or renamed binding silently reorders every
+        # calculator result (and drops them below file hits).
+        item = launchy.CatItem("dec.calcypy", "42", "CalcyPy", "C:/i.ico")
+        item.setPriority(5)
+        item.setPriority(0)
+
 
 class PluginContract(unittest.TestCase):
     """The trampolines in ExportPyPlugin.h, from the python side."""

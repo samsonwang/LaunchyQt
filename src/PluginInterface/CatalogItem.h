@@ -51,6 +51,19 @@ public:
     /** How many times this item has been called by the user */
     int usage;
 
+    /** Ranking priority of the item, higher sorts earlier.
+     *
+     * This is a plugin's way of saying "I am the answer, not a match": a
+     * calculator row is named after the result ("0x00ff" for "255"), so it can
+     * never contain the typed query and would otherwise lose to every file
+     * whose name does. The catalog leaves it at 0; a plugin that produces
+     * derived rows decides their order among themselves with it.
+     *
+     * Not serialized (catItemToJson): it describes this answer to this query,
+     * and a plugin regenerates its rows on every search.
+     */
+    int priority;
+
     /** The plugin name of the creator of this CatItem */
     QString pluginName;
 
@@ -89,7 +102,8 @@ public:
     // Serialize to/from a JSON object. Only the fields that cannot be
     // recomputed are stored (fullPath, shortName, iconPath, pluginName,
     // usage); searchName / searchNameTrans are derived from shortName by the
-    // constructor, exactly like every other CatItem creation path.
+    // constructor, exactly like every other CatItem creation path. priority is
+    // deliberately not stored, see the field's own comment.
     LAUNCHY_EXPORT friend QJsonObject catItemToJson(const CatItem& item);
     LAUNCHY_EXPORT friend bool catItemFromJson(const QJsonObject& obj, CatItem& item);
 };

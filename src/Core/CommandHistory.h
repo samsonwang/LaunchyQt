@@ -33,7 +33,8 @@ namespace launchy {
 //   - "promotion": "query -> item chosen last time the exact query ran",
 //     used by CatItemCompareWithPromotion to put that item back on top of the results.
 //     Front of the list is the most recently used entry, the list is capped
-//     (LRU) and validated on load.
+//     (LRU) and validated on load. A row demoted with Shift+Delete drops its
+//     entry (removePromotion), otherwise the ranking would bring it back.
 //
 // The ranking does not know this class: promotedItem() matches the signature of
 // CatalogRanking.h's PromotionLookup, so the application hands the ranking a
@@ -73,6 +74,15 @@ public:
     // entry to the front of the LRU list. Persists immediately.
     void setPromotedItem(const QString& query,
                          const QString& shortName, const QString& fullPath);
+
+    // Forget that `fullPath` was chosen for `query` (Shift+Delete on a row),
+    // so the ranking stops putting it back on top. Only that one query is
+    // dropped: the same item can still be promoted under another query, where
+    // the user picked it for a different reason. `shortName` is deliberately
+    // not compared -- fullPath identifies the item and the stored name may have
+    // been re-derived since. Returns true when an entry was removed; persists
+    // immediately, exactly like setPromotedItem().
+    bool removePromotion(const QString& query, const QString& fullPath);
 
 private:
     struct PromotedItem {

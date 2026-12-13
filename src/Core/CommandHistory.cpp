@@ -424,4 +424,27 @@ void CommandHistory::setPromotedItem(const QString& query,
     persist();
 }
 
+bool CommandHistory::removePromotion(const QString& query,
+                                     const QString& fullPath) {
+    if (query.isEmpty() || fullPath.isEmpty()) {
+        return false;
+    }
+
+    // Compare the path only, not the stored shortName: the same item can be
+    // filed under a display name that has been re-derived since (the store is
+    // written by a plugin result, rendered again from the catalog later), and
+    // the path is what identifies it. Query match stays exact, same as
+    // setPromotedItem() and promotedItem().
+    for (int i = 0; i < m_promotion.count(); ++i) {
+        if (m_promotion[i].query == query
+            && m_promotion[i].fullPath == fullPath) {
+            m_promotion.removeAt(i);
+            persist();
+            return true;
+        }
+    }
+
+    return false;
+}
+
 } // namespace launchy

@@ -90,6 +90,9 @@ private slots:
     void resultCapHonoured();
     void matchSetBelowCapIsUnordered();
     void promotedItemSortsFirst();
+    void pluginPriorityBeatsContiguousMatch();
+    void priorityOrdersPluginRows();
+    void priorityDoesNotRescueDemotedItem();
     void catalogAndComparatorAgree();
     void saveAndLoadRoundTrip();
 
@@ -295,6 +298,58 @@ void TestCatalogSearch::promotedItemSortsFirst() {
              QStringList({"campfire", "firefox"}));
     QCOMPARE(sorted(merged, promoteTo("fire", "ghost", "C:/x/ghost.exe")),
              QStringList({"campfire", "firefox"}));
+}
+
+// A derived answer carries the result, not the query, so no match-quality rule
+// can ever lift it above a file whose name contains the text: CalcyPy's hex row
+// answering "12" is named "0x0000000c". CatItem::priority is the explicit key
+// that does it, and searchCatalogs() must see it too (makeRank copies it).
+void TestCatalogSearch::pluginPriorityBeatsContiguousMatch() {
+    const QString query = "12";
+    CatItem fileHit = makeItem("D:/$RECYCLE.BIN/$R12MHBC", "$R12MHBC", 0);
+    CatItem answer = makeItem("hex.calcypy", "0x0000000c", 0);
+
+    const auto sorted = [&query](CatItem& left, CatItem& right) {
+        return CatItemCompareWithMatch(left, right, query);
+    };
+
+    // Without a priority the contiguous file hit wins - the behaviour the key
+    // exists to override
+    QVERIFY(sorted(fileHit, answer));
+    QVERIFY(!sorted(answer, fileHit));
+
+    // With it, the answer is first and the file hit follows
+    answer.priority = 4;
+    QVERIFY(sorted(answer, fileHit));
+    QVERIFY(!sorted(fileHit, answer));
+}
+
+// Priority is also how one plugin orders its own rows: the catalog never sets
+// it, so a higher value is simply "this row comes first", ahead of the name
+// length and usage keys that would otherwise decide between two answers.
+void TestCatalogSearch::priorityOrdersPluginRows() {
+    CatItem shortNameRow = makeItem("size.calcypy", "1", 0);
+    CatItem longNameRow = makeItem("bin.calcypy", "0000 0000 0000 0001", 0);
+
+    // Shorter name first without priorities (same usage, neither matches)
+    QVERIFY(CatItemCompareWithMatch(shortNameRow, longNameRow, "12"));
+
+    // The higher priority wins regardless
+    shortNameRow.priority = 1;
+    longNameRow.priority = 2;
+    QVERIFY(CatItemCompareWithMatch(longNameRow, shortNameRow, "12"));
+    QVERIFY(!CatItemCompareWithMatch(shortNameRow, longNameRow, "12"));
+}
+
+// The demotion check runs before priority on purpose: an item the user demoted
+// stays last even if its plugin thinks it is an answer.
+void TestCatalogSearch::priorityDoesNotRescueDemotedItem() {
+    CatItem demoted = makeItem("hex.calcypy", "0x0000000c", -1);
+    CatItem fileHit = makeItem("C:/tmp/file12.txt", "file12", 0);
+    demoted.priority = 4;
+
+    QVERIFY(CatItemCompareWithMatch(fileHit, demoted, "12"));
+    QVERIFY(!CatItemCompareWithMatch(demoted, fileHit, "12"));
 }
 
 // The cached sort in searchCatalogs() and the uncached CatItemCompareWithMatch()

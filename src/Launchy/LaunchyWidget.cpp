@@ -878,19 +878,22 @@ void LaunchyWidget::onAlternativeListKeyPressed(QKeyEvent* event) {
         if (!m_searchResult.isEmpty()) {
             int row = m_alternativeList->currentRow();
                 if (row > -1) {
+                    // Filed under promotionKey(), the spelling searchOnInput()
+                    // looks the entry up by -- never the raw input box text.
+                    const QString query = promotionKey();
                     // DIAG only: this is the only place a promotion is written.
                     // timerActive means the row comes from the previous query's
                     // list, so the recorded item can be wrong for this text.
                     qInfo() << "LaunchyWidget::onAlternativeListKeyPressed,"
                                " set promoted item, query"
-                            << m_inputBox->text()
+                            << query
                             << "row" << row
                             << "timer active" << m_searchTimer->isActive()
                             << "item" << m_searchResult[row].shortName
                             << m_searchResult[row].fullPath;
                     // Remember the choice for this query, Catalog promotes
                     // it back to the top the next time the query runs
-                    m_history.setPromotedItem(m_inputBox->text(),
+                    m_history.setPromotedItem(query,
                                               m_searchResult[row].shortName,
                                               m_searchResult[row].fullPath);
 
@@ -921,6 +924,21 @@ void LaunchyWidget::onAlternativeListKeyPressed(QKeyEvent* event) {
         int row = m_alternativeList->currentRow();
         if (row > -1) {
             const CatItem& item = m_searchResult[row];
+
+            // Shift+Delete also means "do not put this back for this query", so
+            // the promotion recorded when the row was launched goes with it.
+            // Without this the demoted row returns to the top on the next run of
+            // the same query -- and for a plugin hit that promotion is the only
+            // thing the demotion could affect, since the item's usage lives in
+            // the plugin and is regenerated for every query.
+            const QString query = promotionKey();
+            if (!query.isEmpty()
+                && m_history.removePromotion(query, item.fullPath)) {
+                qDebug() << "LaunchyWidget::onAlternativeListKeyPressed,"
+                         << "drop promotion, query" << query
+                         << "item" << item.shortName;
+            }
+
             if (item.pluginName == NAME_HISTORY) {
                 // Delete selected history entry from the alternatives list.
                 // row indexes m_searchResult, not m_history; the history index
@@ -1215,6 +1233,11 @@ void LaunchyWidget::doSearch() {
     else if (!m_searchResult.isEmpty() && !m_alternativeList->isVisible()) {
         startDropTimer();
     }
+}
+
+QString LaunchyWidget::promotionKey() const {
+    return m_inputData.isEmpty() ? QString()
+                                 : m_inputData.last().getText().toLower();
 }
 
 void LaunchyWidget::searchOnInput() {
