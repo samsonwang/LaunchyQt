@@ -34,6 +34,7 @@ expression, the results show up:
 | `sin(pi/2)` | `1` and the base/size rows |
 | `255` | `255`, `0x00ff`, `0000377`, `0000 0000 1111 1111`, `255 B` |
 | `65535` | `65535`, `0xffff`, `0177777`, `1111 1111 1111 1111`, `63 KB 1023 B` |
+| `3-5` | `-2`, `0xfffe`, `0177776`, `1111 1111 1111 1110` (two's complement, no size row) |
 
 Half-typed expressions (`3+`, `sqrt(`) simply show nothing while you keep typing — they
 are not errors, they are just not finished yet.
@@ -225,7 +226,8 @@ replacements: `abs(x)` → `fabs(x)`, `round(x)` → `floor(x+0.5)` (halves alwa
 ## What the result list shows
 
 An expression that evaluates to a **whole number** produces up to five rows, one per
-representation, top to bottom:
+representation, top to bottom (a negative answer gets four of them — the byte size is
+dropped):
 
 | Row | For `2^10` | Controlled by |
 |-----|-----------|---------------|
@@ -239,6 +241,25 @@ The padding zeroes come from *Calculation bit width* (16 bits by default), and e
 pads to what that width needs: 4 hex digits, 6 octal digits and 16 binary digits for
 16 bits. A number wider than the setting simply prints longer instead of being cut off —
 `65535` fills its 16 bits exactly (`0xffff`, `0177777`).
+
+A **negative** answer keeps its minus sign only in the decimal row. The base rows show the
+value as **two's complement in the configured bit width**, which is the number a debugger
+or a hex editor would show for that word, and there is no byte-size row (a negative number
+has no size):
+
+| For `-2` at | Decimal | Hex | Octal | Binary |
+|-------------|---------|-----|-------|--------|
+| 8 bits | `-2` | `0xfe` | `0376` | `1111 1110` |
+| 16 bits (default) | `-2` | `0xfffe` | `0177776` | `1111 1111 1111 1110` |
+| 32 bits | `-2` | `0xfffffffe` | `037777777776` | `1111 … 1110` (32 bits) |
+| 64 bits | `-2` | `0xfffffffffffffffe` | `01777777777777777777776` | `1111 … 1110` (64 bits) |
+
+`-1` is the all-ones word (`0xffff` / `0177777` at 16 bits), and the most negative value
+that still fits, `-32768`, is `0x8000`.
+
+If the magnitude does not fit the signed range of the chosen width, the base rows fall
+back to a sign plus the magnitude instead of silently wrapping — at 16 bits `-32769`
+prints `-0x8001`, `-100000` prints `-0x186a0`, and no row pretends to be a 16-bit word.
 
 An expression that evaluates to a **fraction** produces a single row with the decimal
 value, rounded to *Decimal output precision*:
@@ -264,7 +285,7 @@ Open **Options → Plugins → CalcyPy**.
 | **Show result as → Bin / Oct / Hex / Size** | Which extra rows an integer result gets. Untick the ones you never read. |
 | **Show base prefix in result** | Adds `0x` to hex and `0` to octal (so `0x0400`, `0002000`). |
 | **Show leading zeros in bin / oct / hex** | Pads to the full bit width. Untick for compact output (`0x400`, `02000`, `1000 0000 000`). |
-| **Calculation bit width** | 8 / 16 / 32 / 64 — only the zero padding width, not a limit on the arithmetic. |
+| **Calculation bit width** | 8 / 16 / 32 / 64 — the zero-padding width, and the width a negative answer is shown as two's complement in. It is not a limit on the arithmetic: a bigger number just prints longer. |
 
 Click **OK** to apply. The settings are stored per plugin in Launchy's ini file, so they
 survive restarts.
@@ -275,7 +296,8 @@ survive restarts.
 
 | What you see | Why |
 |--------------|-----|
-| Negative results show a correct decimal row but nonsense elsewhere — `-2` gives `0x-002`, `0-00002`, `1022 B` | the base and size formatters were written for non-negative values and were never taught about signs. Read only the decimal row when the answer can be negative. |
+| A negative answer is a *long* word in the base rows (`-2` → `0xfffe` at 16 bits) | that is two's complement by design — set a smaller *Calculation bit width* if you want the short one (`0xfe` at 8 bits) |
+| `-32769` (or any value outside the signed range) shows `-0x8001` rather than a wrapped word | the plugin refuses to pretend the value fits the chosen width |
 | `sqrt(-1)`, `acos(2)`, `log(0)`, `1/0` show nothing | these are domain errors / division by zero; the plugin reports "no result" rather than an error |
 | `inf` alone, `nan` alone, `frexp(2)`, `modf(2.5)` show nothing | the formatter only handles a single real number, not infinities, NaN, or pairs of numbers |
 | Two-argument functions never work | see *Functions that cannot be called* — a comma is not an allowed character |

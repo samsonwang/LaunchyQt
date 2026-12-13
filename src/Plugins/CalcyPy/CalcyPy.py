@@ -345,8 +345,27 @@ class CalcyPy(Plugin):
                 
             return resultStr
 
+    def __radixValue(self, num):
+        """The magnitude to print in a bin/oct/hex row, plus the sign in front.
+
+        Negative results are shown as two's complement in the configured bit
+        width (-2 at 16 bits is 0xfffe), which is what someone reading the base
+        rows expects -- a lone '-' has no place between the prefix and the
+        digits. A value that does not fit the signed range of that width is
+        printed as sign plus magnitude instead: wrapping it would silently show
+        a different number (at 16 bits -100000 would come out as 0x7960).
+        """
+        if num >= 0:
+            return '', num
+
+        bits = self.settings['bitwidth']
+        if num < -(1 << (bits - 1)):
+            return '-', -num
+        return '', num + (1 << bits)
+
     def __formatHexadecimal(self, num):
         if self.settings['showHexOut']:
+            sign, value = self.__radixValue(num)
             hexFmtStr = ''
             if self.settings['showBasePrefix']:
                 hexFmtStr += '0x'
@@ -357,7 +376,7 @@ class CalcyPy(Plugin):
                 hexFmtStr += ('%%0%dx' % width)
             else:
                 hexFmtStr += '%x'
-            return hexFmtStr % num
+            return sign + hexFmtStr % value
         else:
             return None
 
@@ -375,6 +394,7 @@ class CalcyPy(Plugin):
 
     def __formatOctal(self, num):
         if self.settings['showOctOut']:
+            sign, value = self.__radixValue(num)
             octFmtStr = ''
             if self.settings['showBasePrefix']:
                 octFmtStr += '0'
@@ -385,26 +405,29 @@ class CalcyPy(Plugin):
                 octFmtStr += ('%%0%do' % width)
             else:
                 octFmtStr += '%o'
-            return octFmtStr % num
+            return sign + octFmtStr % value
         else:
             return None
 
     def __formatBinary(self, num):
         if self.settings['showBinOut']:
+            sign, value = self.__radixValue(num)
             if self.settings['showZeroBin']:
-                retb = format(num, '0%db' % self.settings['bitwidth'])
+                retb = format(value, '0%db' % self.settings['bitwidth'])
             else:
-                retb = format(num, 'b')
+                retb = format(value, 'b')
 
             ret = ''
             for i in range(len(retb)):
                 ret += retb[i] if (i % 4 or i == 0) else (" " + retb[i])
-            return ret
+            return sign + ret
         else:
             return None
 
     def __formatSize(self, num):
-        if self.settings['showSizeOut']:
+        # A negative number has no size, and the byte decomposition below would
+        # report 1022 B for -2 (Python's modulo of a negative stays positive).
+        if self.settings['showSizeOut'] and num >= 0:
             ret = ''
 
             size_giga_bytes = int(num / (1024 ** 3)) if int(num / (1024 ** 3)) else 0
