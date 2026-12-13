@@ -1760,6 +1760,14 @@ void LaunchyWidget::onInputBoxTextEdited(const QString& str) {
 }
 
 void LaunchyWidget::onSecondInstance() {
+    // A second launch is the user asking for the launcher, so surface the
+    // window itself instead of leaving them with a balloon over a hidden
+    // window. showLaunchy() is used rather than the hotkey's toggle rule: a
+    // repeated launch must never hide a launcher that happens to be visible
+    // already, it only has to bring it forward. When the tray icon is switched
+    // off trayNotify() is a no-op, and this call is the only feedback left.
+    qInfo() << "LaunchyWidget::onSecondInstance, show launchy";
+    showLaunchy();
     trayNotify(tr("Launchy is already running!"));
 }
 
