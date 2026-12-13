@@ -920,8 +920,14 @@ target_sources (Plugin.Tasky
 target_link_libraries (Plugin.Tasky
   PUBLIC Qt${QT_MAJOR_VERSION}::Core
   PRIVATE Qt${QT_MAJOR_VERSION}::Widgets
-  PRIVATE Qt${QT_MAJOR_VERSION}::WinExtras
   PRIVATE PluginInterface)
+
+# Qt 6 removed the QtWinExtras module. The plugin only needs it on Qt 5, where
+# QtWin::fromHICON() is the one way to turn an HICON into a pixmap; the Qt 6
+# branch goes through QImage::fromHICON() in QtGui, already covered by Widgets.
+if (QT_MAJOR_VERSION EQUAL 5)
+  target_link_libraries (Plugin.Tasky PRIVATE Qt5::WinExtras)
+endif ()
 
 set_target_properties (Plugin.Tasky PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/$<CONFIG>/plugins/Tasky")

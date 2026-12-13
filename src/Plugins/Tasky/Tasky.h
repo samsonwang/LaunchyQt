@@ -47,7 +47,7 @@ public:
 
     virtual int msg(int msgId, void* wParam, void* lParam);
 
-    QString getIconFromHWND(HWND hWnd, const QString& exeBaseName);
+    QString getIconFromHWND(HWND hWnd, const QString& exePath);
 
 private:
     void getName(QString* name);
@@ -63,7 +63,7 @@ private:
     QString getIcon() const;
 
     void initIconCache();
-    QString iconCachePath(HWND hWnd, const QString& exeBaseName) const;
+    QString iconCachePath(const QString& exePath, const QString& className) const;
 
 private:
     QString m_libPath;

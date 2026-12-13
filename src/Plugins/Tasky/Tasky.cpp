@@ -36,23 +36,25 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define DWMWA_CLOAKED 14
 #endif
 
+// HICON conversion lives in a different module on each major version: Qt 5 keeps
+// it in QtWinExtras (QtWin::fromHICON), Qt 6 dropped that module and provides
+// QImage::fromHICON() in QtGui instead. Only the Qt 5 branch needs the extra
+// include (and the extra link, see the Plugin.Tasky target in src/CMakeLists.txt).
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <QtWin>
-#else
-
-#endif // QT_VERSION
+#endif
 
 #endif
 
 #include <algorithm>
 
 #include <QtGui>
-#include <QUrl>
+#include <QCryptographicHash>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
-#include <QRegExp>
-#include <QTextCodec>
+#include <QHash>
+#include <QImage>
 #include <QPixmap>
 
 #include "PluginInterface/Runtime.h"
@@ -79,39 +81,60 @@ static QList<QString> g_windowExeNames;
 // enumeration: the launch must activate one of the windows the results
 // offered, not the first window a fresh lookup happens to find.
 static QList<HWND> g_windowHandles;
+// The result identity of each window, filled in lockstep with the titles as
+// well. It is what a CatItem carries in its fullPath, so a launch can pick the
+// window the chosen row was built from instead of the first window that happens
+// to carry the same title (see windowItemKey()).
+static QList<QString> g_windowKeys;
 static HWND g_hSelectedWindow = NULL;
 
+// The image path of every process touched by the current enumeration, keyed by
+// its process id. Opening a process is the expensive part of building the
+// results - an OpenProcess plus a module read per window, on every keystroke -
+// and one process usually owns several windows, so the answer is cached here.
+// It lives exactly one query: a pid is recycled by the system and must not
+// outlive the enumeration that saw it.
+static QHash<DWORD, QString> g_exePaths;
+
 // The executable behind a window, the stable identity its icon is cached
-// under. Returns false when the process cannot be opened (an elevated
-// process, for instance), the caller then falls back to the window handle.
-static bool getExePathOfWindow(HWND hWnd, QString* path) {
+// under. Returns an empty string when the process cannot be opened (an elevated
+// process, for instance); the callers then fall back to the window class.
+static QString exePathOfWindow(HWND hWnd, QHash<DWORD, QString>* cache) {
     DWORD procId = 0;
     GetWindowThreadProcessId(hWnd, &procId);
 
-    if (procId == 0 || !path)
-        return false;
+    if (procId == 0 || !cache)
+        return QString();
 
-    bool ok = false;
+    // A failed open is cached as well: without that, every further window of
+    // the same process would retry the same failing OpenProcess.
+    QHash<DWORD, QString>::const_iterator cached = cache->constFind(procId);
+    if (cached != cache->constEnd()) {
+        return cached.value();
+    }
+
+    QString path;
     HANDLE hndl = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, procId);
     if (hndl != 0) {
         WCHAR filename[2048];
         if (GetModuleFileNameExW(hndl, NULL, filename, sizeof(filename) / sizeof(WCHAR))) {
-            *path = QString::fromWCharArray(filename);
-            ok = true;
+            path = QString::fromWCharArray(filename);
         }
         CloseHandle(hndl);
     }
-    return ok;
+    cache->insert(procId, path);
+    return path;
 }
 
 // The returned icon is owned by the caller: it is extracted, not shared, and
-// must be freed with DestroyIcon() once it is no longer needed.
-static HICON getHIconFromExe(HWND hWnd) {
-    QString exePath;
-    HICON hIcon = NULL;
-    if (getExePathOfWindow(hWnd, &exePath)) {
-        ExtractIconExW((const wchar_t*)exePath.utf16(), 0, &hIcon, 0, 1);
+// must be freed with DestroyIcon() once it is no longer needed. The path is the
+// one the enumeration already resolved, so this never opens the process again.
+static HICON getHIconFromExe(const QString& exePath) {
+    if (exePath.isEmpty()) {
+        return NULL;
     }
+    HICON hIcon = NULL;
+    ExtractIconExW((const wchar_t*)exePath.utf16(), 0, &hIcon, 0, 1);
     return hIcon;
 }
 
@@ -194,20 +217,39 @@ static BOOL CALLBACK enumWindowsProc(HWND hWnd, LPARAM lParam) {
         return TRUE; // No Title, or the window is hung
     }
 
-    // Resolve the executable name once and reuse it for both the match below
-    // and the icon cache key, so the process is opened only once per window.
-    QString exePath;
-    QString exeBaseName;
-    if (getExePathOfWindow(hWnd, &exePath)) {
-        exeBaseName = QFileInfo(exePath).completeBaseName();
-    }
+    // Resolve the executable path once per window and reuse it for both the
+    // match below and the icon cache key. The per-process cache is what keeps
+    // this from opening the same process again for each of its windows.
+    const QString exePath = exePathOfWindow(hWnd, &g_exePaths);
+    const QString exeBaseName =
+        exePath.isEmpty() ? QString() : QFileInfo(exePath).completeBaseName();
 
     g_windowTitles.push_back(title);
     g_windowExeNames.push_back(exeBaseName);
-    g_iconPaths.push_back(pPlugin->getIconFromHWND(hWnd, exeBaseName));
+    g_iconPaths.push_back(pPlugin->getIconFromHWND(hWnd, exePath));
     g_windowHandles.push_back(hWnd);
 
     return TRUE;
+}
+
+// The identity a result row carries in its fullPath. A title is not an identity:
+// two windows can be called "Untitled - Notepad" and are still two windows, so
+// with the title alone the rows collapse into one item and Enter can only ever
+// reach the first of them. The 1-based rank among the windows sharing that
+// title, in Z-order, tells them apart.
+//
+// The rank is appended only when a title is really duplicated, and then for
+// every member of the group, so the keys still sort in Z-order among themselves
+// - the absolute tiebreaker in rankBefore is a plain fullPath string compare.
+// A unique title keeps the historic "title.Tasky" key, and with it the usage and
+// promotion history the user already accumulated. The rank is zero padded
+// because of that same string compare: "#10" would otherwise sort before "#2".
+static QString windowItemKey(const QString& title, int rank, bool duplicated) {
+    if (!duplicated) {
+        return title + "." + PLUGIN_NAME;
+    }
+    return QString("%1#%2.").arg(title).arg(rank, 2, 10, QChar('0'))
+           + PLUGIN_NAME;
 }
 
 // An ordered, case-insensitive subsequence match replaces the old character
@@ -301,12 +343,29 @@ void Tasky::getResults(QList<InputData>* inputList, QList<CatItem>* result) {
     g_iconPaths.clear();
     g_windowHandles.clear();
     g_windowExeNames.clear();
+    g_windowKeys.clear();
+    g_exePaths.clear();
     // The icon cache is resolved once at init and never wiped per query,
     // this only covers a plugin that somehow missed MSG_INIT.
     if (m_iconCacheDir.isEmpty())
         initIconCache();
 
     EnumWindows(enumWindowsProc, (LPARAM)this);
+
+    // Assign every window its result identity. This runs over the whole
+    // enumeration, not only over the windows the query matches, so the keys stay
+    // index aligned with the handles above.
+    QHash<QString, int> titleCounts;
+    for (const QString& title : g_windowTitles) {
+        ++titleCounts[title];
+    }
+    QHash<QString, int> titleRanks;
+    g_windowKeys.reserve(g_windowTitles.size());
+    for (const QString& title : g_windowTitles) {
+        const int rank = ++titleRanks[title];
+        g_windowKeys.push_back(
+            windowItemKey(title, rank, titleCounts.value(title) > 1));
+    }
 
     QString text = inputList->last().getText();
 
@@ -318,13 +377,15 @@ void Tasky::getResults(QList<InputData>* inputList, QList<CatItem>* result) {
             continue;
         }
 
-        CatItem item(g_windowTitles[i] + "." + PLUGIN_NAME,
+        CatItem item(g_windowKeys[i],
                      g_windowTitles[i],
                      LABEL_TASKY,
                      g_iconPaths[i]);
         // Usage is the only lever a plugin has over the final catalog sort:
         // the tighter the match, the higher the usage. Equal scores share one
-        // usage, so their relative order stays the Z-order of the push_backs.
+        // usage, so their relative order falls through to the Z-order: by the
+        // push_back order left to right, and by windowItemKey()'s rank for
+        // windows that carry the same title.
         item.usage = 50000 - score;
         matches.push_back(item);
     }
@@ -356,15 +417,15 @@ void Tasky::launchItem(QList<InputData>* id, CatItem* item) {
 
     CatItem* base = (id->count() == 1) ? &id->first().getTopResult() : &id->last().getTopResult();
 
-    // Activate one of the windows the results offered, by title: the lookup
-    // runs over the very enumeration that built the results, so child and
-    // tool windows are filtered by the same rules and a duplicate title hits
-    // the topmost window, the one shown first in the list. A fresh
-    // enumeration by title could not promise either.
+    // Activate the very window the chosen row was built from. The row's fullPath
+    // is the identity getResults() assigned (the title, plus the Z-order rank
+    // when that title is shared), so two windows called alike stay two distinct
+    // results and Enter reaches the one that was picked. Looking the row up by
+    // title could only ever find the topmost of them.
     g_hSelectedWindow = NULL;
-    const int count = qMin(g_windowTitles.size(), g_windowHandles.size());
+    const int count = qMin(g_windowKeys.size(), g_windowHandles.size());
     for (int i = 0; i < count; ++i) {
-        if (g_windowTitles[i] == base->shortName) {
+        if (g_windowKeys[i] == base->fullPath) {
             g_hSelectedWindow = g_windowHandles[i];
             break;
         }
@@ -381,9 +442,14 @@ void Tasky::launchItem(QList<InputData>* id, CatItem* item) {
     if (!GetWindowPlacement(g_hSelectedWindow, &wp))
         return;
 
+    // A minimized window has to be restored before it can be raised, so that
+    // case deliberately continues into the raise below. Q_FALLTHROUGH() records
+    // the intent where the compiler looks for it, a comment does not silence
+    // -Wimplicit-fallthrough.
     switch (wp.showCmd) {
     case SW_SHOWMINIMIZED:
         ShowWindow(g_hSelectedWindow, SW_RESTORE);
+        Q_FALLTHROUGH();
     case SW_SHOWNORMAL:
     case SW_SHOWMAXIMIZED:
     default:
@@ -437,20 +503,41 @@ void Tasky::initIconCache() {
     }
 }
 
-// The cache file of a window. The window handle is recycled by the system and
-// is no identity at all, so like one favicon file per host in WebSearchPy,
-// there is one icon file per process image: every window of the same
-// executable reuses it, across queries and restarts.
-QString Tasky::iconCachePath(HWND hWnd, const QString& exeBaseName) const {
+// The cache file of a window, keyed by the identity of whatever the icon comes
+// from: the process image, or - when the process cannot be opened - its window
+// class. The window handle is never part of the key. It is recycled by the
+// system, so a name built from it used to resurface on an unrelated window and
+// hand it a stranger's icon.
+//
+// A basename is no identity either: "setup.exe", "app.exe" and friends are
+// installed in many places with different icons, so the whole path is what gets
+// hashed. The result is opaque on purpose, the file holds throwaway data and is
+// looked up by key, never by reading the name.
+QString Tasky::iconCachePath(const QString& exePath, const QString& className) const {
     if (m_iconCacheDir.isEmpty())
         return QString();
 
-    QString name = exeBaseName.toLower();
-    // The process could not be opened, the window handle is all that is left.
-    if (name.isEmpty()) {
-        name = QString("hwnd_%1").arg((qint64)hWnd);
+    QString source;
+    if (!exePath.isEmpty()) {
+        source = "exe:" + exePath.toLower();
     }
-    return m_iconCacheDir + "/" + name + ".png";
+    else if (!className.isEmpty()) {
+        // The icon reachable without the process is the class icon, so the class
+        // is the closest thing to an identity here. Window class names are
+        // registered per process, so two programs can share a name (every
+        // Chromium shell is "Chrome_WidgetWin_1"): a mis-keyed icon stays
+        // possible, but it is far rarer than the handle recycling this replaces,
+        // and the set of names stays small instead of growing with every window
+        // that ever existed.
+        source = "class:" + className.toLower();
+    }
+    else {
+        return QString();
+    }
+
+    const QByteArray digest =
+        QCryptographicHash::hash(source.toUtf8(), QCryptographicHash::Sha1);
+    return m_iconCacheDir + "/" + QString::fromLatin1(digest.toHex().left(16)) + ".png";
 }
 
 // The cache only holds png files, and a window query that arrives mid-save
@@ -466,8 +553,31 @@ static void saveIconPng(const QPixmap& pix, const QString& path) {
     QFile::rename(tmpPath, path);
 }
 
-QString Tasky::getIconFromHWND(HWND hWnd, const QString& exeBaseName) {
-    QString iconPath = iconCachePath(hWnd, exeBaseName);
+// HICON to pixmap, per major version: Qt 5 has no such conversion in QtGui and
+// routes it through QtWinExtras, Qt 6 removed QtWinExtras and answers it with
+// QImage::fromHICON() (Qt 6.0 and later). Keeping the difference in one helper
+// means the extraction code below reads the same on both branches.
+static QPixmap pixmapFromHIcon(HICON hIcon) {
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    return QtWin::fromHICON(hIcon);
+#else
+    return QPixmap::fromImage(QImage::fromHICON(hIcon));
+#endif
+}
+
+QString Tasky::getIconFromHWND(HWND hWnd, const QString& exePath) {
+    // A window whose process cannot be opened still has an icon to offer: the
+    // one its class carries. That is also what the cache has to be keyed on
+    // then, see iconCachePath().
+    QString className;
+    if (exePath.isEmpty()) {
+        WCHAR cls[256];
+        if (GetClassNameW(hWnd, cls, sizeof(cls) / sizeof(WCHAR))) {
+            className = QString::fromWCharArray(cls);
+        }
+    }
+
+    QString iconPath = iconCachePath(exePath, className);
     if (iconPath.isEmpty())
         return iconPath;
 
@@ -486,22 +596,22 @@ QString Tasky::getIconFromHWND(HWND hWnd, const QString& exeBaseName) {
 
     // if not possible, get large icon from exe
     if (hIcon == NULL) {
-        hIcon = getHIconFromExe(hWnd);
+        hIcon = getHIconFromExe(exePath);
         ownedIcon = (hIcon != NULL);
     }
 
     if (hIcon != NULL) {
-        QPixmap qpix = QtWin::fromHICON(hIcon);
+        QPixmap qpix = pixmapFromHIcon(hIcon);
 
         if (qpix.width() < 32) {
             if (ownedIcon) {
                 DestroyIcon(hIcon);
             }
-            hIcon = getHIconFromExe(hWnd);
+            hIcon = getHIconFromExe(exePath);
             ownedIcon = (hIcon != NULL);
 
             if (hIcon != NULL) {
-                qpix = QtWin::fromHICON(hIcon);
+                qpix = pixmapFromHIcon(hIcon);
             }
         }
         if (ownedIcon) {
